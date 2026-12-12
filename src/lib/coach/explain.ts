@@ -142,15 +142,21 @@ function refute(fen: string, played: MoveEval, context: MotifContext): Refutatio
   if (!replySan) return null;
 
   const motifs = dedupe(motifsFor(afterPlayed, reply, context));
-  const idea = motifs[0]?.text;
+  const top = motifs[0];
   const rest = formatVariation(afterPlayed, played.pv.slice(1, 5));
   const line = rest.split(" ").length > 2 ? ` The line runs ${rest}.` : "";
 
+  // When the reply has a real idea behind it, that idea is the punishment.
+  // When it does not, saying so would dress up an ordinary developing move as
+  // a refutation; the honest answer is that the chance has simply gone.
+  if (top && top.weight >= 55) {
+    return { san: replySan, text: `The answer is ${replySan}, and ${top.text}.${line}` };
+  }
   return {
     san: replySan,
-    text: idea
-      ? `The answer is ${replySan}, and ${idea}.${line}`
-      : `The answer is ${replySan}.${line}`,
+    text:
+      `The opponent just answers ${replySan}. Nothing is lost on the spot, ` +
+      `but the chance that was there has gone.${line}`,
   };
 }
 

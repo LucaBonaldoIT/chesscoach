@@ -288,7 +288,7 @@ export function motifsFor(
     } else if (behindValue > frontValue) {
       push(
         "skewer",
-        `it lines up on the ${withPieceName(threat.front.type, threat.front.square)} with the ${withPieceName(threat.behind.type, threat.behind.square)} behind it`,
+        `it skewers the ${withPieceName(threat.front.type, threat.front.square)}: when it moves, the ${withPieceName(threat.behind.type, threat.behind.square)} behind it is left hanging`,
         70,
       );
     }

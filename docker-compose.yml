@@ -1,0 +1,41 @@
+# ChessCoach behind the Traefik instance already running on the Pi.
+#
+# Everything that varies between machines comes from .env (see .env.example):
+# the host name, the image tag and whether access is limited to the LAN. The
+# image is built on a workstation and shipped with scripts/deploy.sh, because
+# building a Next.js app on a Raspberry Pi is slow.
+
+services:
+  chesscoach:
+    image: ${CHESSCOACH_IMAGE:-chesscoach:latest}
+    container_name: chesscoach
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The database must live on the volume, whatever .env says.
+      DATABASE_PATH: /app/data/chesscoach.db
+    volumes:
+      # SQLite file and its write ahead log. This is all the state there is.
+      - chesscoach-data:/app/data
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.chesscoach.rule=Host(`${CHESSCOACH_HOST:-chess.memer.my.id}`)"
+      - "traefik.http.routers.chesscoach.entrypoints=web"
+      - "traefik.http.routers.chesscoach.service=chesscoach"
+      - "traefik.http.services.chesscoach.loadbalancer.server.port=3000"
+      # There are no accounts by design, so reachability is the only control.
+      # Set CHESSCOACH_MIDDLEWARES= (empty) in .env to publish it to anyone who
+      # can reach Traefik.
+      - "traefik.http.routers.chesscoach.middlewares=${CHESSCOACH_MIDDLEWARES:-chesscoach-lan-only}"
+      - "traefik.http.middlewares.chesscoach-lan-only.ipallowlist.sourcerange=${CHESSCOACH_LAN_RANGES:-127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
+
+volumes:
+  chesscoach-data:
+
+networks:
+  # Traefik's network, created outside this file.
+  proxy:
+    external: true

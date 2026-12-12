@@ -30,8 +30,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files: the example is committed, the real one is not
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +40,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local sqlite database and anything else runtime
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# image tarballs produced by scripts/build.sh
+/scripts/*.tar

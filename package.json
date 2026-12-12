@@ -1,20 +1,28 @@
 {
   "name": "chesscoach",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "check:seeds": "node scripts/check-seeds.mjs",
+    "check": "npm run typecheck && npm run lint && npm run check:seeds"
   },
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "chess.js": "^1.4.0",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-chessboard": "^5.12.4",
+    "react-dom": "19.3.1",
+    "stockfish": "^19.0.2"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -22,5 +30,11 @@
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "description": "A self hosted chess trainer that grades every move and explains the better one",
+  "license": "GPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LucaBonaldoIT/chesscoach.git"
   }
 }

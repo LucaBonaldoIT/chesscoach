@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.gitignore
+data
+docs
+scripts/*.tar
+npm-debug.log*
+.DS_Store
+# Never bake configuration into the image: Next.js copies a .env sitting in the
+# project root into the standalone output, and anything in there would then
+# shadow what docker compose passes at runtime.
+.env
+.env.*
+!.env.example

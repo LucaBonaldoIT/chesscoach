@@ -1,0 +1,23 @@
+ChessCoach
+Copyright (C) 2026 Luca Bonaldo
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.
+
+Third party software:
+
+  Stockfish, via the "stockfish" npm package
+  https://github.com/nmrugg/stockfish.js
+  GNU General Public License version 3. Shipping it is why this project is
+  GPL-3.0 as well.
+
+  chess.js            BSD-2-Clause
+  react-chessboard    MIT
+  better-sqlite3      MIT
+  Next.js, React      MIT

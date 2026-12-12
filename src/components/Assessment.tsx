@@ -6,10 +6,11 @@ import type {
   AssessmentStateView,
   Feedback,
 } from "@/lib/client-types";
+import { PHASE_LABEL, VERDICT_COLOR } from "@/lib/ui-constants";
 import { api } from "@/lib/client-types";
 import { Board } from "./Board";
 import { FeedbackPanel } from "./FeedbackPanel";
-import { Notice, PHASE_LABEL, Spinner, StatTile, VERDICT_COLOR } from "./ui";
+import { Notice, Spinner, StatTile } from "./ui";
 
 /**
  * The calibration run.
@@ -37,8 +38,6 @@ export function Assessment({ initial }: { initial: AssessmentInitial }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gameNote, setGameNote] = useState<{ san: string; cpLoss: number; verdict: string } | null>(null);
-  // Held back so the user reads the feedback before the next position appears.
-  const [pendingNext, setPendingNext] = useState<AssessmentItemView | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -82,7 +81,7 @@ export function Assessment({ initial }: { initial: AssessmentInitial }) {
     const result = await api<{
       feedback: Feedback;
       state: AssessmentStateView;
-      next: AssessmentItemView | null;
+      finished: boolean;
     }>("/api/assessment/answer", {
       method: "POST",
       body: JSON.stringify({ itemId: item.id, move: uci }),
@@ -94,14 +93,14 @@ export function Assessment({ initial }: { initial: AssessmentInitial }) {
     }
     setFeedback(result.data.feedback);
     setState(result.data.state);
-    setPendingNext(result.data.next);
+    setItem(null);
   };
 
+  // The next item is built on demand, which is why this can take a moment on
+  // an empty puzzle pool.
   const continueAfterFeedback = () => {
     setFeedback(null);
-    setItem(pendingNext);
-    setPendingNext(null);
-    if (!pendingNext) void refresh();
+    void refresh();
   };
 
   const playGameMove = async (uci: string) => {
@@ -126,7 +125,7 @@ export function Assessment({ initial }: { initial: AssessmentInitial }) {
     setGameNote(result.data.note);
     setState(result.data.state);
     setItem(result.data.next);
-    if (!result.data.next) void refresh();
+    if (result.data.itemFinished) void refresh();
   };
 
   const finishEarly = async () => {
@@ -169,8 +168,9 @@ export function Assessment({ initial }: { initial: AssessmentInitial }) {
                 type="button"
                 className="btn btn-primary w-full"
                 onClick={continueAfterFeedback}
+                disabled={busy}
               >
-                {pendingNext ? "Continue" : "See the result"}
+                {state.cursor >= state.total ? "See the result" : "Continue"}
               </button>
             </FeedbackPanel>
           ) : item?.kind === "puzzle" && item.puzzle ? (

@@ -1,7 +1,8 @@
 "use client";
 
+import { VERDICT_COLOR } from "@/lib/ui-constants";
 import type { Feedback, MoveExplanation, PuzzleResult } from "@/lib/client-types";
-import { AccuracyBar, RatingDelta, VERDICT_COLOR } from "./ui";
+import { AccuracyBar, RatingDelta } from "./ui";
 
 /**
  * What the coach says after a move.

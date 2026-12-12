@@ -68,8 +68,10 @@ function isUniquelyBest(analysis: PositionAnalysis, minGapCp: number): boolean {
 
 async function judge(candidate: Candidate): Promise<Judged | null> {
   const cfg = settings();
+  // Fewer than five options and the puzzle can be brute forced by trying them
+  // all, which teaches nothing about finding a move.
   const legal = legalMoves(candidate.fen);
-  if (legal.length < 3) return null;
+  if (legal.length < 5) return null;
 
   // Cheap screen first: two lines at shallow depth reject most positions for
   // a fraction of the cost of the full MultiPV search.

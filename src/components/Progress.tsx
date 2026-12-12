@@ -1,5 +1,6 @@
+import { PHASE_LABEL, VERDICT_COLOR } from "@/lib/ui-constants";
 import type { AssessmentResult, Profile } from "@/lib/client-types";
-import { PHASE_LABEL, StatTile, VERDICT_COLOR } from "./ui";
+import { StatTile } from "./ui";
 
 /** Progress over time, plus the breakdown by phase and by kind of mistake. */
 

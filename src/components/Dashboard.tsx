@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { PHASE_LABEL, VERDICT_COLOR } from "@/lib/ui-constants";
 import type { DashboardData } from "@/lib/client-types";
-import { PHASE_LABEL, StatTile, VERDICT_COLOR } from "./ui";
+import { StatTile } from "./ui";
 
 /**
  * The landing screen: where you are, and the one button worth pressing.

@@ -290,7 +290,7 @@ export function endgameCandidate(): Candidate | null {
   const mirror = new Chess(`${board.fen().split(" ")[0]} ${side === "w" ? "b" : "w"} - - 0 1`);
   if (mirror.inCheck()) return null;
   if (candidate.isGameOver()) return null;
-  if (candidate.moves().length < 3) return null;
+  if (candidate.moves().length < 5) return null;
 
   return {
     fen: candidate.fen(),

@@ -4,21 +4,6 @@ import type { ReactNode } from "react";
 
 /** The small shared pieces: tiles, meters, chips, loading and error states. */
 
-export const VERDICT_COLOR: Record<string, string> = {
-  best: "var(--accent)",
-  excellent: "var(--accent)",
-  good: "var(--good)",
-  inaccuracy: "var(--warn)",
-  mistake: "var(--warn)",
-  blunder: "var(--bad)",
-};
-
-export const PHASE_LABEL: Record<string, string> = {
-  opening: "Opening",
-  middlegame: "Middlegame",
-  endgame: "Endgame",
-};
-
 export function Card({
   children,
   className = "",

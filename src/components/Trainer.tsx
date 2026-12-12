@@ -8,10 +8,11 @@ import type {
   PublicPuzzle,
   PuzzleResult,
 } from "@/lib/client-types";
+import { PHASE_LABEL } from "@/lib/ui-constants";
 import { api } from "@/lib/client-types";
 import { Board } from "./Board";
 import { FeedbackPanel } from "./FeedbackPanel";
-import { Notice, PHASE_LABEL, SegmentedControl, Spinner, StatTile } from "./ui";
+import { Notice, SegmentedControl, Spinner, StatTile } from "./ui";
 
 /**
  * The training loop.

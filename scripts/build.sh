@@ -10,11 +10,19 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-# shellcheck disable=SC1091
-if [[ -f .env ]]; then set -a; source .env; set +a; fi
+# Reads one key out of .env without executing it. Sourcing the file would run
+# anything in it, and values with spaces (the tagline, for one) break that
+# immediately.
+read_env() {
+  local key="$1" default="${2-}" value
+  value="$(grep -E "^[[:space:]]*${key}=" .env 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  printf '%s' "${value:-${default}}"
+}
 
-IMAGE_TAG="${CHESSCOACH_IMAGE:-chesscoach:latest}"
-PLATFORM="${DEPLOY_PLATFORM:-linux/arm64}"
+IMAGE_TAG="${CHESSCOACH_IMAGE:-$(read_env CHESSCOACH_IMAGE chesscoach:latest)}"
+PLATFORM="${DEPLOY_PLATFORM:-$(read_env DEPLOY_PLATFORM linux/arm64)}"
 OUTPUT_FILE="${PROJECT_ROOT}/scripts/chesscoach-${PLATFORM//\//-}.tar"
 
 echo "==> building ${IMAGE_TAG} for ${PLATFORM}"

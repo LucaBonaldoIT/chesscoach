@@ -12,12 +12,20 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${PROJECT_ROOT}"
 
-# shellcheck disable=SC1091
-if [[ -f .env ]]; then set -a; source .env; set +a; fi
+# Reads one key out of .env without executing it. Sourcing the file would run
+# anything in it, and values with spaces (the tagline, for one) break that
+# immediately.
+read_env() {
+  local key="$1" default="${2-}" value
+  value="$(grep -E "^[[:space:]]*${key}=" .env 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  printf '%s' "${value:-${default}}"
+}
 
-SSH_HOST="${DEPLOY_SSH_HOST:-allen}"
-REMOTE_DIR="${DEPLOY_REMOTE_DIR:-/home/barry/chesscoach}"
-PLATFORM="${DEPLOY_PLATFORM:-linux/arm64}"
+SSH_HOST="${DEPLOY_SSH_HOST:-$(read_env DEPLOY_SSH_HOST allen)}"
+REMOTE_DIR="${DEPLOY_REMOTE_DIR:-$(read_env DEPLOY_REMOTE_DIR /home/barry/chesscoach)}"
+PLATFORM="${DEPLOY_PLATFORM:-$(read_env DEPLOY_PLATFORM linux/arm64)}"
 IMAGE_FILE="${PROJECT_ROOT}/scripts/chesscoach-${PLATFORM//\//-}.tar"
 
 if [[ ! -f .env ]]; then
@@ -50,4 +58,4 @@ echo "==> health"
 ssh "${SSH_HOST}" "docker exec chesscoach wget -qO- http://127.0.0.1:3000/api/health || echo 'not answering yet, give it a moment'"
 
 echo
-echo "==> http://${CHESSCOACH_HOST:-chess.memer.my.id}"
+echo "==> http://$(read_env CHESSCOACH_HOST chess.memer.my.id)"

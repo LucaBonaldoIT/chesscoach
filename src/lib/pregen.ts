@@ -68,6 +68,18 @@ function readyNear(
   );
 }
 
+/** Chooses a bucket with probability proportional to how short it is. */
+function weightedPick<T extends { ready: number }>(items: T[], target: number): T {
+  const weights = items.map((item) => Math.max(1, target - item.ready));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let ticket = Math.random() * total;
+  for (let index = 0; index < items.length; index += 1) {
+    ticket -= weights[index];
+    if (ticket <= 0) return items[index];
+  }
+  return items[items.length - 1];
+}
+
 async function tick(): Promise<void> {
   const current = state();
   if (current.busy) return;
@@ -83,26 +95,22 @@ async function tick(): Promise<void> {
       return;
     }
 
-    // Fill the emptiest wanted bucket first, breaking ties at random.
+    // Pick a bucket at random, weighted by how short it is.
     //
-    // On a fresh install every bucket is empty, and a stable tie break would
-    // fill the first phase completely before touching the others: ask for an
-    // endgame on day one and you would wait for every opening bucket first.
+    // Always taking the emptiest one starves the rest. Generation cannot aim
+    // at a difficulty: it makes a position, the engine judges it, and the
+    // difficulty is whatever it turns out to be. So a band that the generator
+    // rarely produces stays at zero for ever, sorts first for ever, and no
+    // other phase is ever filled. Weighting means the emptiest bands still get
+    // most of the effort while every band keeps making progress.
     const shortfalls = wantedBuckets(cfg.pregen.bucketWidthElo)
       .map((wanted) => ({
         ...wanted,
         ready: readyNear(stats, wanted.phase, wanted.centre, cfg.pregen.bucketWidthElo),
-        jitter: Math.random(),
       }))
-      .filter((wanted) => wanted.ready < cfg.pregen.targetPerBucket)
-      .sort((a, b) => a.ready - b.ready || a.jitter - b.jitter);
+      .filter((wanted) => wanted.ready < cfg.pregen.targetPerBucket);
 
-    if (shortfalls.length === 0) {
-      current.status.lastResult = "pool is full enough";
-      return;
-    }
-
-    const target = shortfalls[0];
+    const target = weightedPick(shortfalls, cfg.pregen.targetPerBucket);
     const outcome = await generatePuzzle({
       phase: target.phase,
       targetElo: target.centre,

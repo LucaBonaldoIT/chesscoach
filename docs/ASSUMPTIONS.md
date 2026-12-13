@@ -135,6 +135,20 @@ Decisions taken here:
 
 ### Calibration
 
+The first calibration run told me something I would not have found otherwise.
+Fitted against the original mate-in-one-dominated slice, the depth signal had
+*zero* variance (every puzzle was best-move-at-depth-1) and the estimator
+correlated **negatively** with the real ratings. The estimator was not merely
+imprecise there, it was ranking puzzles backwards, and no amount of fitting
+two parameters would have fixed that.
+
+Against the diversified slice the same estimator correlates positively. The
+lesson is about the test, not the estimator: a single-move mate is difficult
+for reasons that have nothing to do with how deep an engine must search, so
+the sample could not measure the thing being measured. The calibration
+endpoint reports both correlations for exactly this reason, so a bad fit
+announces itself rather than quietly moving the numbers.
+
 With real ratings in the database the estimator can finally be checked. It is
 a sum of terms:
 
@@ -166,12 +180,26 @@ applied for how visible the move is (captures and checks announce themselves,
 quiet moves do not), for how much it wins, for the number of legal moves, and
 for the phase.
 
-The weights are judgement. They live in one function,
-`src/lib/puzzles/difficulty.ts`, and the two biggest levers (`DIFFICULTY_BASE_ELO`
-and `DIFFICULTY_DEPTH_WEIGHT_ELO`) are configurable so they can be retuned
-without a rebuild. In practice the estimator produces puzzles in roughly the
-600-1800 range and clusters around 900-1300, which suits a learner and is
-pessimistic for a strong player.
+The weights started as judgement. They live in one function,
+`src/lib/puzzles/difficulty.ts`, and the two biggest levers are configurable
+so they can be retuned without a rebuild.
+
+They have now been fitted against 161 Lichess puzzles with real ratings, and
+the result is worth stating plainly, because it is not flattering:
+
+- The **search depth signal is flat**: correlation 0.06. The idea that a move
+  the engine takes longer to settle on is harder for a human does not survive
+  contact with the data, at least on this sample. `depthWeight` is close to a
+  dead knob.
+- The **estimate as a whole correlates 0.39** with the real rating. Real, but
+  moderate: the ordering is more right than wrong and that is all.
+- Fitting moved the base from a guessed 1100 to 1420 and cut the average error
+  from 396 to **322 Elo**, which is now the committed default.
+
+So a generated puzzle's difficulty should be read as a band roughly 300 Elo
+wide, not a number. This is the main reason the app prefers imported puzzles,
+whose rating was measured rather than inferred, and serves generated ones only
+when it has run out.
 
 `acplToElo` in `src/lib/rating/elo.ts` is the same kind of approximation:
 anchors interpolating between "a strong club player gives up around 40

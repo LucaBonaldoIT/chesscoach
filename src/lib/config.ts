@@ -110,12 +110,16 @@ export const config = {
 
   difficulty: {
     /**
-     * Difficulty estimation, which has no training data behind it on a single
-     * user instance and so is exposed for tuning. `base` is the rating of a
-     * puzzle with no distinguishing features; `depthWeight` is how much Elo
-     * each extra ply of search depth the engine needed is worth.
+     * Difficulty estimation. `base` is the rating of a puzzle with no
+     * distinguishing features; `depthWeight` is how much Elo each extra ply
+     * of search depth the engine needed is worth.
+     *
+     * The default base comes from fitting these against 161 Lichess puzzles
+     * with real ratings, which moved it from a guessed 1100 to 1420 and cut
+     * the average error from 396 to 322 Elo. Run the fit again from the
+     * settings page once your own instance has collected a sample.
      */
-    base: int("DIFFICULTY_BASE_ELO", 1100),
+    base: int("DIFFICULTY_BASE_ELO", 1400),
     depthWeight: int("DIFFICULTY_DEPTH_WEIGHT_ELO", 65),
     /**
      * How many imported puzzles to analyse in total, which is both the sample

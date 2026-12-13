@@ -70,11 +70,8 @@ CREATE TABLE IF NOT EXISTS puzzle (
 CREATE INDEX IF NOT EXISTS puzzle_pool
   ON puzzle (phase, difficulty, served_at);
 CREATE UNIQUE INDEX IF NOT EXISTS puzzle_fen ON puzzle (fen);
-CREATE UNIQUE INDEX IF NOT EXISTS puzzle_external
-  ON puzzle (external_id) WHERE external_id IS NOT NULL;
--- The filler looks for imported puzzles that still need analysing.
-CREATE INDEX IF NOT EXISTS puzzle_unanalysed
-  ON puzzle (source, difficulty) WHERE analysis IS NULL;
+-- Indexes over the columns added later live in migrate(), because this runs
+-- against databases that do not have those columns yet.
 
 CREATE TABLE IF NOT EXISTS attempt (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -246,6 +243,14 @@ function migrate(conn: Database.Database): void {
       PRAGMA foreign_keys = ON;
     `);
   }
+
+  // Safe now that every column above exists, whichever path got us here.
+  conn.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS puzzle_external
+      ON puzzle (external_id) WHERE external_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS puzzle_unanalysed
+      ON puzzle (source, difficulty) WHERE analysis IS NULL;
+  `);
 }
 
 function seedProfile(conn: Database.Database): void {

@@ -94,10 +94,22 @@ of human attempts.
 
 Decisions taken here:
 
-- **Only `oneMove` puzzles.** Lichess tags puzzles whose solution is a single
-  move, and that is exactly the contract the rest of this app is built on.
-  The longer ones would need a different interaction model, where the board
-  answers and the user continues; that is a real feature, not a filter change.
+- **One move asked for, from `oneMove` and `short` puzzles.** The obvious
+  filter is Lichess's `oneMove` theme, and the first slice built that way came
+  out **99% mate in one**: on Lichess a one-move puzzle is nearly always a
+  mate, because winning material in one is usually classified as `short`. That
+  would have made this a mate drill rather than a chess trainer. So `short`
+  puzzles are included too and only their first move is asked for, which
+  works because Lichess builds puzzles so that every player move is the only
+  one that holds the win. Mate in one is additionally capped at a quarter of
+  each cell. The slice went from 26,000 puzzles that were 99% mate to 33,700
+  that are 13% mate, with forks, pins, deflections, sacrifices and endgame
+  technique making up the rest, and full coverage from 500 to 2400 instead of
+  petering out above 1700.
+- **A `short` puzzle's rating is for the whole sequence.** Asking only its
+  first move is therefore slightly easier than the rating implies. The first
+  move is usually the hard part, so this is left uncorrected rather than
+  adjusted by a number that would itself be invented.
 - **A slice, not the database.** 6.2 million puzzles will not sit happily in
   SQLite on a Pi. The script keeps puzzles that have been played at least a
   hundred times with a rating deviation under 90, then takes an even spread
@@ -107,11 +119,16 @@ Decisions taken here:
   *before* the opponent's move, so somebody has to play that move. Doing it at
   import time took sixty seconds of chess.js on a laptop; doing it in the
   build script makes the import 400ms.
-- **Imported puzzles still need analysing.** The CSV has the position, the
-  answer and the rating, but not an evaluation of every other legal move, and
-  that is what lets the app say how accurate a move was. The background filler
-  analyses them before they are served, preferring that over generating from
-  scratch: one search instead of many, and a better puzzle at the end of it.
+- **Imported puzzles still need analysing, and are held to the same standard.**
+  The CSV has the position, the answer and the rating, but not an evaluation
+  of every other legal move, and that is what lets the app say how accurate a
+  move was. The background filler analyses them before they are served,
+  preferring that over generating from scratch: one search instead of many,
+  and a better puzzle at the end of it. That analysis is also the gate. If the
+  engine here prefers a different move to the one Lichess recorded, the stored
+  solution is corrected to match what the app will actually grade against; if
+  the best move is not clearly ahead of the second best, the puzzle is dropped,
+  because "one optimal answer" has to hold for imported puzzles too.
 - **The generator stays.** It is what the brief asked for, it covers positions
   no database contains, and it keeps the app working with
   `LICHESS_IMPORT_ENABLED=false`.

@@ -19,13 +19,21 @@
  * Raspberry Pi.
  *
  * What is kept, and why:
- *   oneMove          this app promises one optimal answer, and a Lichess
- *                    puzzle tagged oneMove is exactly that; the longer ones
- *                    would need a different interaction model
+ *   oneMove, short   this app asks for a single move. A `oneMove` puzzle is
+ *                    exactly that. A `short` puzzle is two of the player's
+ *                    moves, and we keep only the first: Lichess builds its
+ *                    puzzles so that every player move is the only one that
+ *                    holds the win, so the first move is a puzzle in its own
+ *                    right. Its rating is for solving the whole sequence, so
+ *                    it slightly overstates the difficulty of that first move.
  *   NbPlays >= 100   a rating off five attempts is noise
  *   RatingDeviation  likewise: a wide deviation means Lichess is unsure too
  *   a phase theme    the app trains opening, middlegame and endgame, and
  *                    Lichess has already classified every puzzle
+ *
+ * Mate in one is capped per cell. Nearly every `oneMove` puzzle on Lichess is
+ * a mate in one, and an unfiltered slice came out 99% mate, which would make
+ * this a mate drill rather than a chess trainer.
  *
  * Needs the `zstd` command line tool. Node's built in zstd refuses this file:
  * it begins with a skippable frame, which the CLI handles and the library
@@ -44,6 +52,8 @@ import path from "node:path";
 const SOURCE_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst";
 const PHASES = ["opening", "middlegame", "endgame"];
 const BAND = 100;
+/** At most this fraction of each cell may be a mate in one. */
+const MATE_SHARE = 0.25;
 const MIN_RATING = 500;
 const MAX_RATING = 2400;
 const MIN_PLAYS = 100;
@@ -83,6 +93,7 @@ const reader = createInterface({ input: decompressor.stdout, crlfDelay: Infinity
 
 /** cell key -> rows kept for that (phase, rating band) */
 const cells = new Map();
+const mateCounts = new Map();
 let scanned = 0;
 let eligible = 0;
 let rejected = 0;
@@ -134,16 +145,22 @@ for await (const line of reader) {
   const [id, fen, moves, rating, deviation, , plays, themes] = fields;
   const openingTags = fields[9] ?? "";
 
-  if (!themes.includes("oneMove")) continue;
-  const movePair = moves.split(" ");
-  if (movePair.length !== 2) continue;
+  const themeList = themes.split(" ");
+  const isOneMove = themeList.includes("oneMove");
+  const isShort = themeList.includes("short");
+  if (!isOneMove && !isShort) continue;
+
+  // [opponent setup, our move, ...]. Only the first two matter here.
+  const allMoves = moves.split(" ");
+  if (isOneMove && allMoves.length !== 2) continue;
+  if (isShort && allMoves.length < 3) continue;
+  const movePair = [allMoves[0], allMoves[1]];
 
   const ratingValue = Number.parseInt(rating, 10);
   if (!(ratingValue >= MIN_RATING && ratingValue <= MAX_RATING)) continue;
   if (Number.parseInt(deviation, 10) > MAX_DEVIATION) continue;
   if (Number.parseInt(plays, 10) < MIN_PLAYS) continue;
 
-  const themeList = themes.split(" ");
   const phase = PHASES.find((candidate) => themeList.includes(candidate));
   if (!phase) continue;
 
@@ -152,6 +169,14 @@ for await (const line of reader) {
   const key = `${phase}:${band}`;
   const bucket = cells.get(key) ?? [];
   if (bucket.length >= perCell) continue;
+
+  // Keep mate in one to a minority of each cell.
+  const isMateInOne = themeList.includes("mateIn1");
+  if (isMateInOne) {
+    const mates = mateCounts.get(key) ?? 0;
+    if (mates >= Math.ceil(perCell * MATE_SHARE)) continue;
+    mateCounts.set(key, mates + 1);
+  }
 
   // Advance to the position the user is actually shown, and resolve the
   // solution to SAN here so the app never has to.

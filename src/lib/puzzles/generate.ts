@@ -6,11 +6,13 @@ import { estimateDifficulty } from "./difficulty";
 import { candidateFor, phaseOf, type Candidate } from "./seeds";
 import {
   attachAnalysis,
+  discardPuzzle,
   getPuzzle,
   insertPuzzle,
   isAnalysed,
   markServed,
   nextToEnrich,
+  setBestMove,
   takeAnyFromPool,
   takeAnyPhase,
   takeFromPool,
@@ -227,28 +229,54 @@ export async function generatePuzzle(options: {
 }
 
 /**
- * Makes sure a puzzle carries the full analysis that grading needs.
+ * Makes sure a puzzle carries the full analysis that grading needs, and that
+ * it still deserves to be a puzzle.
  *
  * Imported puzzles arrive with a position, a solution and a human rating, but
  * no evaluation of the other legal moves, and that evaluation is what lets the
- * app tell somebody how accurate their move was. Normally the background
- * filler has done this already; this covers the rest.
+ * app tell somebody how accurate their move was.
+ *
+ * It is also where imported puzzles meet the same standard as generated ones.
+ * Two things can go wrong. The engine here searches to its own depth and may
+ * prefer a different move to the one Lichess recorded, in which case the row
+ * is made consistent with the analysis the app will actually grade against.
+ * And a `short` puzzle, where only the first move was kept, may have a first
+ * move that is not uniquely best on its own; that breaks the promise of one
+ * optimal answer, so the puzzle is dropped rather than served.
  */
 export async function ensureAnalysed(puzzle: Puzzle): Promise<AnalysedPuzzle | null> {
   if (isAnalysed(puzzle)) return puzzle;
 
   const cfg = settings();
   const legal = legalMoves(puzzle.fen);
-  if (legal.length === 0) return null;
+  if (legal.length < 2) {
+    discardPuzzle(puzzle.id);
+    return null;
+  }
 
   const analysis = await analysePosition(puzzle.fen, {
     depth: cfg.analysis.puzzleDepth,
     multipv: Math.min(cfg.analysis.multiPvCap, legal.length),
   });
-  if (analysis.moves.length === 0) return null;
+  const best = analysis.moves[0];
+  if (!best) return null;
+
+  if (!isUniquelyBest(analysis, cfg.puzzles.minGapCp)) {
+    discardPuzzle(puzzle.id);
+    return null;
+  }
 
   attachAnalysis(puzzle.id, analysis);
-  return { ...puzzle, analysis };
+  if (best.uci !== puzzle.bestMove) {
+    // Trust the engine that will do the grading over the recorded solution.
+    setBestMove(puzzle.id, best.uci, best.san);
+  }
+  return {
+    ...puzzle,
+    analysis,
+    bestMove: best.uci,
+    bestMoveSan: best.san,
+  };
 }
 
 /**

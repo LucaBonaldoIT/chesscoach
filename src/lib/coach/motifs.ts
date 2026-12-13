@@ -274,6 +274,22 @@ export function motifsFor(
         60,
       );
     }
+  } else {
+    // Nothing worth winning, but a piece that was not under attack now is.
+    // Worth naming: it is the difference between a move with an idea and a
+    // move the coach has nothing to say about.
+    const fresh = landedTargets.filter(
+      (target) =>
+        target.type !== "k" &&
+        attackers(before, target.square, mover).length === 0,
+    );
+    if (fresh.length > 0) {
+      push(
+        "pressure",
+        `the ${PIECE_NAME[move.piece]} now bears down on the ${withPieceName(fresh[0].type, fresh[0].square)}`,
+        34,
+      );
+    }
   }
 
   for (const threat of lineThreats(after, move.to, mover)) {
@@ -414,6 +430,8 @@ export function motifsFor(
     }
   }
 
+  // A pawn move that opens a line for a piece behind it, or grabs space in
+  // front of the enemy king, is still only worth saying when nothing else was.
   if (move.piece === "p" && isPassedPawn(after, move.to, mover)) {
     const distance = mover === "w" ? 7 - rankIndex(move.to) : rankIndex(move.to);
     push(

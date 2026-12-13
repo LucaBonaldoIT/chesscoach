@@ -42,6 +42,12 @@ export type Calibration = {
   errorAfter: number;
   /** Correlation between the depth signal and the real rating, -1 to 1. */
   correlation: number;
+  /**
+   * Correlation between the estimator's whole output and the real rating.
+   * This is the honest measure of whether the estimate is worth anything: a
+   * value near zero means it is ranking puzzles no better than a constant.
+   */
+  estimateCorrelation: number;
   note: string;
 };
 
@@ -87,6 +93,25 @@ function meanAbsolute(values: number[]): number {
   return values.reduce((sum, value) => sum + Math.abs(value), 0) / values.length;
 }
 
+function correlationOf(xs: number[], ys: number[]): number {
+  const n = xs.length;
+  if (n < 2) return 0;
+  const meanX = xs.reduce((sum, value) => sum + value, 0) / n;
+  const meanY = ys.reduce((sum, value) => sum + value, 0) / n;
+  let covariance = 0;
+  let varianceX = 0;
+  let varianceY = 0;
+  for (let index = 0; index < n; index += 1) {
+    const dx = xs[index] - meanX;
+    const dy = ys[index] - meanY;
+    covariance += dx * dy;
+    varianceX += dx * dx;
+    varianceY += dy * dy;
+  }
+  if (varianceX === 0 || varianceY === 0) return 0;
+  return covariance / Math.sqrt(varianceX * varianceY);
+}
+
 export function calibrate(options: { limit?: number } = {}): Calibration {
   const tuning = settings().difficulty;
   const samples = collect(options.limit ?? 2_000);
@@ -100,6 +125,7 @@ export function calibrate(options: { limit?: number } = {}): Calibration {
       errorBefore: 0,
       errorAfter: 0,
       correlation: 0,
+      estimateCorrelation: 0,
       note:
         `only ${samples.length} analysed imported puzzles so far, which is too few to fit. ` +
         `Let the background filler analyse more and try again.`,
@@ -145,6 +171,36 @@ export function calibrate(options: { limit?: number } = {}): Calibration {
   const roundedBase = Math.round(base / 10) * 10;
   const roundedWeight = Math.round(depthWeight);
 
+  const estimateCorrelation = correlationOf(
+    samples.map((sample) => sample.estimateBefore),
+    samples.map((sample) => sample.actual),
+  );
+
+  const improved = errorAfter < errorBefore;
+  const flatDepth = Math.abs(correlation) < 0.05;
+  // Not an absolute value: a negative correlation means the estimator ranks
+  // puzzles backwards, which is worse than having no opinion at all.
+  const weakEstimate = estimateCorrelation < 0.2;
+
+  const parts: string[] = [];
+  parts.push(
+    improved
+      ? `fitting on ${n} rated puzzles cuts the average error from ${Math.round(errorBefore)} to ${Math.round(errorAfter)} Elo`
+      : `the current values already fit these ${n} puzzles as well as the line can`,
+  );
+  if (flatDepth) {
+    parts.push(
+      "the search depth signal is flat across this sample, so only the base moved",
+    );
+  }
+  if (weakEstimate) {
+    parts.push(
+      estimateCorrelation < -0.05
+        ? `the estimate correlates negatively with the real rating (${estimateCorrelation.toFixed(2)}) on this sample, so it is ranking puzzles backwards rather than merely imprecisely`
+        : "the estimate barely correlates with the real rating, so treat the difficulty of a generated puzzle as a rough band rather than a number",
+    );
+  }
+
   return {
     samples: n,
     base: roundedBase,
@@ -153,10 +209,8 @@ export function calibrate(options: { limit?: number } = {}): Calibration {
     errorBefore: Math.round(errorBefore),
     errorAfter: Math.round(errorAfter),
     correlation: Math.round(correlation * 100) / 100,
-    note:
-      errorAfter < errorBefore
-        ? `fitting on ${n} rated puzzles cuts the average error from ${Math.round(errorBefore)} to ${Math.round(errorAfter)} Elo`
-        : `the current values already fit these ${n} puzzles as well as the line can`,
+    estimateCorrelation: Math.round(estimateCorrelation * 100) / 100,
+    note: `${parts.join("; ")}.`,
   };
 }
 

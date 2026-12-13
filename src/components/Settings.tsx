@@ -35,6 +35,7 @@ export type Calibration = {
   errorBefore: number;
   errorAfter: number;
   correlation: number;
+  estimateCorrelation: number;
   note: string;
 };
 
@@ -222,6 +223,8 @@ export function Settings({ initial }: { initial: SettingsData }) {
                 </dd>
                 <dt style={{ color: "var(--muted)" }}>depth correlation</dt>
                 <dd>{calibration.correlation}</dd>
+                <dt style={{ color: "var(--muted)" }}>estimate correlation</dt>
+                <dd>{calibration.estimateCorrelation}</dd>
               </dl>
             ) : null}
             <button

@@ -101,6 +101,8 @@ const FAMILY: Record<string, string> = {
   "capture-checker": "material",
   fork: "double-attack",
   discovery: "double-attack",
+  "new-attack": "pressure",
+  pressure: "pressure",
   pin: "line",
   skewer: "line",
   "removes-defender": "line",

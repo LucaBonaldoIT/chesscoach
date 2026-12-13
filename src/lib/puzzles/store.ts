@@ -231,6 +231,25 @@ export function analysedImportedCount(): number {
   return row.count;
 }
 
+/** Corrects a stored solution to match the analysis the app grades against. */
+export function setBestMove(id: number, uci: string, san: string): void {
+  db()
+    .prepare(`UPDATE puzzle SET best_move = ?, best_move_san = ? WHERE id = ?`)
+    .run(uci, san, id);
+}
+
+/**
+ * Removes a puzzle that turned out not to be one.
+ *
+ * Only ever used on a puzzle that has never been attempted, so no history is
+ * lost, and there are hundreds of thousands more where it came from.
+ */
+export function discardPuzzle(id: number): void {
+  db()
+    .prepare(`DELETE FROM puzzle WHERE id = ? AND id NOT IN (SELECT puzzle_id FROM attempt)`)
+    .run(id);
+}
+
 export function markServed(id: number): void {
   db()
     .prepare(`UPDATE puzzle SET served_at = datetime('now') WHERE id = ?`)

@@ -83,14 +83,19 @@ async function tick(): Promise<void> {
       return;
     }
 
-    // Fill the emptiest wanted bucket first.
+    // Fill the emptiest wanted bucket first, breaking ties at random.
+    //
+    // On a fresh install every bucket is empty, and a stable tie break would
+    // fill the first phase completely before touching the others: ask for an
+    // endgame on day one and you would wait for every opening bucket first.
     const shortfalls = wantedBuckets(cfg.pregen.bucketWidthElo)
       .map((wanted) => ({
         ...wanted,
         ready: readyNear(stats, wanted.phase, wanted.centre, cfg.pregen.bucketWidthElo),
+        jitter: Math.random(),
       }))
       .filter((wanted) => wanted.ready < cfg.pregen.targetPerBucket)
-      .sort((a, b) => a.ready - b.ready);
+      .sort((a, b) => a.ready - b.ready || a.jitter - b.jitter);
 
     if (shortfalls.length === 0) {
       current.status.lastResult = "pool is full enough";

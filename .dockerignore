@@ -5,6 +5,7 @@ node_modules
 data
 docs
 scripts/*.tar
+scripts/*.zst
 npm-debug.log*
 .DS_Store
 # Never bake configuration into the image: Next.js copies a .env sitting in the

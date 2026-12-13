@@ -13,7 +13,7 @@ import {
 import { search } from "./engine/pool";
 import { buildFeedback, type Feedback } from "./coach/explain";
 import { applyAssessment } from "./profile";
-import { nextPuzzle } from "./puzzles/generate";
+import { ensureAnalysed, nextPuzzle } from "./puzzles/generate";
 import { getPuzzle } from "./puzzles/store";
 import { acplToElo, clampRating, gamePerformance, solveScore, updateElo } from "./rating/elo";
 import { settings } from "./settings";
@@ -41,6 +41,8 @@ export type PuzzlePayload = {
   phase: Phase;
   difficulty: number;
   sideToMove: "w" | "b";
+  /** The move that led here, highlighted on the board. */
+  lastMove?: string | null;
 };
 
 export type GamePayload = {
@@ -303,6 +305,7 @@ async function createPuzzleItem(
     phase: puzzle.phase,
     difficulty: puzzle.difficulty,
     sideToMove: puzzle.sideToMove,
+    lastMove: puzzle.lastMove,
   };
 
   const inserted = db()
@@ -431,8 +434,10 @@ export async function answerPuzzleItem(
   if (item.status === "done") return { error: "that item is already answered" };
 
   const payload = item.payload as PuzzlePayload;
-  const puzzle = getPuzzle(payload.puzzleId);
-  if (!puzzle) return { error: "the puzzle behind this item is gone" };
+  const stored = getPuzzle(payload.puzzleId);
+  if (!stored) return { error: "the puzzle behind this item is gone" };
+  const puzzle = await ensureAnalysed(stored);
+  if (!puzzle) return { error: "the puzzle could not be analysed" };
 
   const best = puzzle.analysis.moves[0];
   if (!best) return { error: "the puzzle has no analysis" };

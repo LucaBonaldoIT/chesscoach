@@ -37,6 +37,8 @@ export type MoveExplanation = {
 export type Refutation = {
   /** The opponent's reply that makes the move bad. */
   san: string;
+  /** Same move in UCI, so the board can draw an arrow for it. */
+  uci: string;
   text: string;
 };
 
@@ -150,10 +152,15 @@ function refute(fen: string, played: MoveEval, context: MotifContext): Refutatio
   // When it does not, saying so would dress up an ordinary developing move as
   // a refutation; the honest answer is that the chance has simply gone.
   if (top && top.weight >= 55) {
-    return { san: replySan, text: `The answer is ${replySan}, and ${top.text}.${line}` };
+    return {
+      san: replySan,
+      uci: reply,
+      text: `The answer is ${replySan}, and ${top.text}.${line}`,
+    };
   }
   return {
     san: replySan,
+    uci: reply,
     text:
       `The opponent just answers ${replySan}. Nothing is lost on the spot, ` +
       `but the chance that was there has gone.${line}`,

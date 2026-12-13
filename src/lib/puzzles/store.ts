@@ -12,8 +12,11 @@ export type PuzzleRow = {
   difficulty: number;
   best_move: string;
   best_move_san: string;
-  analysis: string;
+  analysis: string | null;
   origin: string;
+  last_move: string | null;
+  source: string;
+  themes: string | null;
   served_at: string | null;
   created_at: string;
 };
@@ -26,11 +29,19 @@ export type Puzzle = {
   difficulty: number;
   bestMove: string;
   bestMoveSan: string;
-  analysis: PositionAnalysis;
+  /** NULL on an imported puzzle until the filler has analysed it. */
+  analysis: PositionAnalysis | null;
   origin: { source: string; detail: string; difficulty?: unknown };
+  /** The move that led here, in UCI, when it is known. */
+  lastMove: string | null;
+  source: "generated" | "lichess";
+  themes: string[];
   servedAt: string | null;
   createdAt: string;
 };
+
+/** A puzzle guaranteed to carry its analysis, which is what serving needs. */
+export type AnalysedPuzzle = Puzzle & { analysis: PositionAnalysis };
 
 export function hydrate(row: PuzzleRow): Puzzle {
   return {
@@ -41,11 +52,18 @@ export function hydrate(row: PuzzleRow): Puzzle {
     difficulty: row.difficulty,
     bestMove: row.best_move,
     bestMoveSan: row.best_move_san,
-    analysis: JSON.parse(row.analysis) as PositionAnalysis,
+    analysis: row.analysis ? (JSON.parse(row.analysis) as PositionAnalysis) : null,
     origin: JSON.parse(row.origin) as Puzzle["origin"],
+    lastMove: row.last_move,
+    source: row.source === "lichess" ? "lichess" : "generated",
+    themes: row.themes ? row.themes.split(" ").filter(Boolean) : [],
     servedAt: row.served_at,
     createdAt: row.created_at,
   };
+}
+
+export function isAnalysed(puzzle: Puzzle): puzzle is AnalysedPuzzle {
+  return puzzle.analysis !== null;
 }
 
 export function insertPuzzle(input: {
@@ -56,14 +74,16 @@ export function insertPuzzle(input: {
   bestMoveSan: string;
   analysis: PositionAnalysis;
   origin: unknown;
+  lastMove?: string | null;
 }): number | null {
   const sideToMove = input.fen.split(" ")[1] === "b" ? "b" : "w";
   const result = db()
     .prepare(
       `INSERT INTO puzzle
-         (fen, side_to_move, phase, difficulty, best_move, best_move_san, analysis, origin)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (fen) DO NOTHING`,
+         (fen, side_to_move, phase, difficulty, best_move, best_move_san,
+          analysis, origin, last_move, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'generated')
+       ON CONFLICT DO NOTHING`,
     )
     .run(
       input.fen,
@@ -74,8 +94,34 @@ export function insertPuzzle(input: {
       input.bestMoveSan,
       JSON.stringify(input.analysis),
       JSON.stringify(input.origin),
+      input.lastMove ?? null,
     );
   return result.changes > 0 ? Number(result.lastInsertRowid) : null;
+}
+
+/** Attaches an analysis to an imported puzzle once the engine has produced one. */
+export function attachAnalysis(id: number, analysis: PositionAnalysis): void {
+  db()
+    .prepare(`UPDATE puzzle SET analysis = ? WHERE id = ?`)
+    .run(JSON.stringify(analysis), id);
+}
+
+/**
+ * The imported puzzle nearest this rating that still needs analysing.
+ *
+ * Analysing one of these is cheaper than generating a puzzle from nothing and
+ * produces a better one, so the filler always prefers it.
+ */
+export function nextToEnrich(phase: Phase, targetElo: number): Puzzle | null {
+  const row = db()
+    .prepare(
+      `SELECT * FROM puzzle
+        WHERE analysis IS NULL AND phase = ?
+        ORDER BY abs(difficulty - ?) ASC
+        LIMIT 1`,
+    )
+    .get(phase, targetElo) as PuzzleRow | undefined;
+  return row ? hydrate(row) : null;
 }
 
 export function getPuzzle(id: number): Puzzle | null {
@@ -102,6 +148,7 @@ export function takeFromPool(options: {
     .prepare(
       `SELECT p.* FROM puzzle p
         WHERE p.phase = ?
+          AND p.analysis IS NOT NULL
           AND abs(p.difficulty - ?) <= ?
           AND (p.served_at IS NULL OR p.served_at < datetime('now', ?))
           AND p.id NOT IN (SELECT puzzle_id FROM attempt)
@@ -124,6 +171,7 @@ export function takeAnyFromPool(phase: Phase, targetElo: number): Puzzle | null 
     .prepare(
       `SELECT p.* FROM puzzle p
         WHERE p.phase = ?
+          AND p.analysis IS NOT NULL
           AND p.id NOT IN (SELECT puzzle_id FROM attempt)
         ORDER BY abs(p.difficulty - ?) ASC
         LIMIT 1`,
@@ -144,12 +192,43 @@ export function takeAnyPhase(targetElo: number): Puzzle | null {
   const row = db()
     .prepare(
       `SELECT p.* FROM puzzle p
-        WHERE p.id NOT IN (SELECT puzzle_id FROM attempt)
+        WHERE p.analysis IS NOT NULL
+          AND p.id NOT IN (SELECT puzzle_id FROM attempt)
         ORDER BY abs(p.difficulty - ?) ASC
         LIMIT 1`,
     )
     .get(targetElo) as PuzzleRow | undefined;
   return row ? hydrate(row) : null;
+}
+
+/**
+ * Any imported puzzle that still needs analysing, chosen at random.
+ *
+ * Random rather than nearest-rating on purpose: these are the sample the
+ * difficulty estimator is fitted against, and a sample drawn from one rating
+ * band would fit a line through one point.
+ */
+export function randomToEnrich(): Puzzle | null {
+  const row = db()
+    .prepare(
+      `SELECT * FROM puzzle
+        WHERE analysis IS NULL AND source = 'lichess'
+        ORDER BY random()
+        LIMIT 1`,
+    )
+    .get() as PuzzleRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
+/** Imported puzzles that have been analysed, i.e. the calibration sample. */
+export function analysedImportedCount(): number {
+  const row = db()
+    .prepare(
+      `SELECT count(*) AS count FROM puzzle
+        WHERE source = 'lichess' AND analysis IS NOT NULL`,
+    )
+    .get() as { count: number };
+  return row.count;
 }
 
 export function markServed(id: number): void {
@@ -161,6 +240,10 @@ export function markServed(id: number): void {
 export type PoolStats = {
   total: number;
   ready: number;
+  /** Puzzles this app generated, which is what the size cap applies to. */
+  generated: number;
+  /** Puzzles imported from Lichess, which are a fixed bundled set. */
+  imported: number;
   byPhase: Record<string, { total: number; ready: number }>;
   buckets: { phase: string; bucket: number; ready: number }[];
 };
@@ -171,7 +254,7 @@ export function poolStats(bucketWidth: number): PoolStats {
     .prepare(
       `SELECT phase,
               count(*) AS total,
-              sum(CASE WHEN served_at IS NULL THEN 1 ELSE 0 END) AS ready
+              sum(CASE WHEN served_at IS NULL AND analysis IS NOT NULL THEN 1 ELSE 0 END) AS ready
          FROM puzzle GROUP BY phase`,
     )
     .all() as { phase: string; total: number; ready: number }[];
@@ -184,7 +267,7 @@ export function poolStats(bucketWidth: number): PoolStats {
               cast(difficulty / ? AS INTEGER) * ? AS bucket,
               count(*) AS ready
          FROM puzzle
-        WHERE served_at IS NULL
+        WHERE served_at IS NULL AND analysis IS NOT NULL
         GROUP BY phase, bucket
         ORDER BY phase, bucket`,
     )
@@ -194,6 +277,10 @@ export function poolStats(bucketWidth: number): PoolStats {
     ready: number;
   }[];
 
+  const bySource = conn
+    .prepare(`SELECT source, count(*) AS count FROM puzzle GROUP BY source`)
+    .all() as { source: string; count: number }[];
+
   const byPhase: PoolStats["byPhase"] = {};
   let total = 0;
   let ready = 0;
@@ -202,7 +289,14 @@ export function poolStats(bucketWidth: number): PoolStats {
     total += row.total;
     ready += row.ready ?? 0;
   }
-  return { total, ready, byPhase, buckets };
+  return {
+    total,
+    ready,
+    generated: bySource.find((row) => row.source === "generated")?.count ?? 0,
+    imported: bySource.find((row) => row.source === "lichess")?.count ?? 0,
+    byPhase,
+    buckets,
+  };
 }
 
 /** Drops the oldest never-attempted puzzles once the pool is over budget. */
@@ -212,7 +306,8 @@ export function trimPool(maxSize: number): number {
       `DELETE FROM puzzle
         WHERE id IN (
           SELECT id FROM puzzle
-           WHERE id NOT IN (SELECT puzzle_id FROM attempt)
+           WHERE source = 'generated'
+             AND id NOT IN (SELECT puzzle_id FROM attempt)
            ORDER BY id DESC
            LIMIT -1 OFFSET ?
         )`,

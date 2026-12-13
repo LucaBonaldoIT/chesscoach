@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
 
   outputFileTracingIncludes: {
     "/**": [
+      // The bundled Lichess slice, imported into SQLite on first run.
+      "./assets/lichess-slice.csv.gz",
       "./node_modules/stockfish/index.js",
       "./node_modules/stockfish/package.json",
       "./node_modules/stockfish/scripts/**",

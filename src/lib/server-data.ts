@@ -6,7 +6,9 @@ import { recentAttempts, stats } from "./attempts";
 import { config, PHASES, type Phase } from "./config";
 import { ensurePregen, pregenStatus } from "./pregen";
 import { getProfile, targetRating } from "./profile";
+import { calibrate } from "./puzzles/calibrate";
 import { nextPuzzle } from "./puzzles/generate";
+import { ensureImported, importedCount, sliceExists, unanalysedCount } from "./puzzles/import";
 import { poolStats } from "./puzzles/store";
 import { envDefaults, OVERRIDABLE, readOverrides, settings } from "./settings";
 
@@ -25,6 +27,7 @@ import { envDefaults, OVERRIDABLE, readOverrides, settings } from "./settings";
 
 export async function loadDashboard() {
   await connection();
+  ensureImported();
   ensurePregen();
 
   const cfg = settings();
@@ -78,6 +81,7 @@ export async function loadStats() {
 
 export async function loadSettings() {
   await connection();
+  ensureImported();
   const cfg = settings();
   return {
     keys: [...OVERRIDABLE],
@@ -97,6 +101,13 @@ export async function loadSettings() {
       "rating.ceiling": config.rating.ceiling,
     } as Record<string, string | number>,
     pregen: { status: pregenStatus(), pool: poolStats(cfg.pregen.bucketWidthElo) },
+    lichess: {
+      enabled: config.lichess.enabled,
+      slicePresent: sliceExists(),
+      imported: importedCount(),
+      pendingAnalysis: unanalysedCount(),
+      calibration: calibrate(),
+    },
   };
 }
 
@@ -117,6 +128,7 @@ export type InitialPuzzle = {
  */
 export async function loadFirstPuzzle(requested?: Phase): Promise<InitialPuzzle> {
   await connection();
+  ensureImported();
   ensurePregen();
 
   const profile = getProfile();

@@ -5,12 +5,16 @@ import { settings } from "../settings";
 import { estimateDifficulty } from "./difficulty";
 import { candidateFor, phaseOf, type Candidate } from "./seeds";
 import {
+  attachAnalysis,
   getPuzzle,
   insertPuzzle,
+  isAnalysed,
   markServed,
+  nextToEnrich,
   takeAnyFromPool,
   takeAnyPhase,
   takeFromPool,
+  type AnalysedPuzzle,
   type Puzzle,
 } from "./store";
 
@@ -29,7 +33,7 @@ import {
  */
 
 export type GenerationOutcome = {
-  puzzle: Puzzle | null;
+  puzzle: AnalysedPuzzle | null;
   attempts: number;
   banked: number;
   /** Set when the gate was relaxed to return something. */
@@ -123,6 +127,7 @@ function bank(judged: Judged): number | null {
       ...judged.candidate.origin,
       difficulty: judged.reasons,
     },
+    lastMove: judged.candidate.lastMove ?? null,
   });
 }
 
@@ -169,7 +174,7 @@ export async function generatePuzzle(options: {
     if (options.bankOnly) continue;
     if (matchesPhase && matchesRating) {
       const puzzle = getPuzzle(id);
-      if (puzzle) {
+      if (puzzle && isAnalysed(puzzle)) {
         markServed(puzzle.id);
         return { puzzle, attempts, banked };
       }
@@ -186,7 +191,7 @@ export async function generatePuzzle(options: {
     toleranceElo: cfg.puzzles.ratingToleranceElo * 3,
     reofferAfterMinutes: cfg.puzzles.reofferAfterMinutes,
   });
-  if (widened) {
+  if (widened && isAnalysed(widened)) {
     markServed(widened.id);
     return {
       puzzle: widened,
@@ -197,7 +202,7 @@ export async function generatePuzzle(options: {
   }
 
   const any = takeAnyFromPool(options.phase, options.targetElo);
-  if (any) {
+  if (any && isAnalysed(any)) {
     markServed(any.id);
     return {
       puzzle: any,
@@ -208,7 +213,7 @@ export async function generatePuzzle(options: {
   }
 
   const anyPhase = takeAnyPhase(options.targetElo);
-  if (anyPhase) {
+  if (anyPhase && isAnalysed(anyPhase)) {
     markServed(anyPhase.id);
     return {
       puzzle: anyPhase,
@@ -222,13 +227,47 @@ export async function generatePuzzle(options: {
 }
 
 /**
- * The puzzle to show next: from the warm pool when possible, otherwise
- * generated on the spot.
+ * Makes sure a puzzle carries the full analysis that grading needs.
+ *
+ * Imported puzzles arrive with a position, a solution and a human rating, but
+ * no evaluation of the other legal moves, and that evaluation is what lets the
+ * app tell somebody how accurate their move was. Normally the background
+ * filler has done this already; this covers the rest.
+ */
+export async function ensureAnalysed(puzzle: Puzzle): Promise<AnalysedPuzzle | null> {
+  if (isAnalysed(puzzle)) return puzzle;
+
+  const cfg = settings();
+  const legal = legalMoves(puzzle.fen);
+  if (legal.length === 0) return null;
+
+  const analysis = await analysePosition(puzzle.fen, {
+    depth: cfg.analysis.puzzleDepth,
+    multipv: Math.min(cfg.analysis.multiPvCap, legal.length),
+  });
+  if (analysis.moves.length === 0) return null;
+
+  attachAnalysis(puzzle.id, analysis);
+  return { ...puzzle, analysis };
+}
+
+/**
+ * The puzzle to show next.
+ *
+ * In order of preference: one already analysed and waiting in the pool, an
+ * imported one that only needs analysing, and finally a position generated
+ * from scratch. The middle step matters because an imported puzzle costs one
+ * search and comes with a rating measured against real players, while
+ * generating costs many searches and a difficulty this app had to guess.
  */
 export async function nextPuzzle(options: {
   phase: Phase;
   targetElo: number;
-}): Promise<{ puzzle: Puzzle | null; source: "pool" | "generated"; note?: string }> {
+}): Promise<{
+  puzzle: AnalysedPuzzle | null;
+  source: "pool" | "imported" | "generated";
+  note?: string;
+}> {
   const cfg = settings();
   const pooled = takeFromPool({
     phase: options.phase,
@@ -236,9 +275,22 @@ export async function nextPuzzle(options: {
     toleranceElo: cfg.puzzles.ratingToleranceElo,
     reofferAfterMinutes: cfg.puzzles.reofferAfterMinutes,
   });
-  if (pooled) {
+  if (pooled && isAnalysed(pooled)) {
     markServed(pooled.id);
     return { puzzle: pooled, source: "pool" };
+  }
+
+  const pending = nextToEnrich(options.phase, options.targetElo);
+  if (
+    pending &&
+    Math.abs(pending.difficulty - options.targetElo) <=
+      cfg.puzzles.ratingToleranceElo * 2
+  ) {
+    const analysed = await ensureAnalysed(pending);
+    if (analysed) {
+      markServed(analysed.id);
+      return { puzzle: analysed, source: "imported" };
+    }
   }
 
   const outcome = await generatePuzzle(options);

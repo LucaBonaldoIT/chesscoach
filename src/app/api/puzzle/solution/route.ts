@@ -1,5 +1,6 @@
 import { fail, guard, json, readJson } from "@/lib/api";
 import { explainBest } from "@/lib/coach/explain";
+import { ensureAnalysed } from "@/lib/puzzles/generate";
 import { getPuzzle } from "@/lib/puzzles/store";
 
 /**
@@ -13,8 +14,10 @@ export async function POST(request: Request): Promise<Response> {
     const body = await readJson<{ puzzleId?: number }>(request);
     if (!body?.puzzleId) return fail("puzzleId is required");
 
-    const puzzle = getPuzzle(body.puzzleId);
-    if (!puzzle) return fail("no such puzzle", 404);
+    const stored = getPuzzle(body.puzzleId);
+    if (!stored) return fail("no such puzzle", 404);
+    const puzzle = await ensureAnalysed(stored);
+    if (!puzzle) return fail("that puzzle could not be analysed");
     const best = puzzle.analysis.moves[0];
     if (!best) return fail("that puzzle has no analysis");
 

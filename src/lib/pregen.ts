@@ -1,17 +1,30 @@
 import { PHASES, type Phase } from "./config";
 import { getProfile, targetRating } from "./profile";
-import { generatePuzzle } from "./puzzles/generate";
-import { poolStats, trimPool } from "./puzzles/store";
+import { ensureAnalysed, generatePuzzle } from "./puzzles/generate";
+import { ensureImported, unanalysedCount } from "./puzzles/import";
+import {
+  analysedImportedCount,
+  nextToEnrich,
+  poolStats,
+  randomToEnrich,
+  trimPool,
+} from "./puzzles/store";
 import { settings } from "./settings";
 
 /**
  * Background puzzle filler.
  *
- * Generating a puzzle costs a few seconds of search, which is too long to make
+ * Getting a puzzle ready costs seconds of search, which is too long to make
  * somebody wait for on a Raspberry Pi. So the app keeps a warm pool: one
  * puzzle at a time, in the rating bands the player is actually near, whenever
  * the server is otherwise idle. One puzzle per tick keeps the engine pool free
  * for anything the user asks for directly.
+ *
+ * There are two ways to get one, and the cheap one comes first. Analysing an
+ * imported Lichess puzzle is a single search and yields a puzzle whose
+ * difficulty was measured against real players. Generating one from scratch
+ * costs many searches and a difficulty this app had to estimate. So the filler
+ * only generates once the imported puzzles near the player have run out.
  */
 
 type Status = {
@@ -19,7 +32,12 @@ type Status = {
   startedAt: number | null;
   lastRunAt: number | null;
   lastResult: string | null;
+  /** Puzzles banked by generation this process. */
   generated: number;
+  /** Imported puzzles analysed and made servable this process. */
+  enriched: number;
+  /** Imported puzzles still waiting for an analysis. */
+  pending: number;
   errors: number;
 };
 
@@ -37,6 +55,8 @@ function state() {
       lastRunAt: null,
       lastResult: null,
       generated: 0,
+      enriched: 0,
+      pending: 0,
       errors: 0,
     },
   };
@@ -88,10 +108,17 @@ async function tick(): Promise<void> {
 
   current.busy = true;
   try {
+    // Cheap and idempotent after the first call.
+    ensureImported();
+    current.status.pending = unanalysedCount();
+
     const stats = poolStats(cfg.pregen.bucketWidthElo);
-    if (stats.total >= cfg.pregen.maxPoolSize) {
+    // The cap is on what this app generates. Imported puzzles are a fixed
+    // bundled set that is never trimmed, and counting them here stopped the
+    // filler dead the moment the import landed.
+    if (stats.generated >= cfg.pregen.maxPoolSize) {
       const removed = trimPool(cfg.pregen.maxPoolSize);
-      current.status.lastResult = `pool at capacity, trimmed ${removed}`;
+      current.status.lastResult = `generated pool at capacity, trimmed ${removed}`;
       return;
     }
 
@@ -111,6 +138,25 @@ async function tick(): Promise<void> {
       .filter((wanted) => wanted.ready < cfg.pregen.targetPerBucket);
 
     const target = weightedPick(shortfalls, cfg.pregen.targetPerBucket);
+
+    // Prefer analysing an imported puzzle near this band: one search instead
+    // of many, and a rating that was measured rather than guessed.
+    const pending = nextToEnrich(target.phase, target.centre);
+    if (
+      pending &&
+      Math.abs(pending.difficulty - target.centre) <=
+        cfg.pregen.bucketWidthElo * 2
+    ) {
+      const analysed = await ensureAnalysed(pending);
+      if (analysed) {
+        current.status.enriched += 1;
+        current.status.lastResult =
+          `analysed imported ${target.phase} puzzle rated ${pending.difficulty}` +
+          ` for the band near ${target.centre}`;
+        return;
+      }
+    }
+
     const outcome = await generatePuzzle({
       phase: target.phase,
       targetElo: target.centre,
@@ -118,7 +164,7 @@ async function tick(): Promise<void> {
       bankOnly: true,
     });
     current.status.generated += outcome.banked;
-    current.status.lastResult = `${target.phase} near ${target.centre}: banked ${outcome.banked} of ${outcome.attempts} tried`;
+    current.status.lastResult = `generated ${target.phase} near ${target.centre}: banked ${outcome.banked} of ${outcome.attempts} tried`;
   } catch (error) {
     current.status.errors += 1;
     current.status.lastResult = `error: ${(error as Error).message}`;

@@ -45,14 +45,24 @@ CREATE TABLE IF NOT EXISTS puzzle (
   fen            TEXT NOT NULL,
   side_to_move   TEXT NOT NULL,
   phase          TEXT NOT NULL,
-  -- Estimated difficulty in Elo, from how hard the engine found the move.
+  -- Elo. For a generated puzzle this is estimated from the search; for an
+  -- imported one it is the real Glicko rating from millions of attempts.
   difficulty     INTEGER NOT NULL,
   best_move      TEXT NOT NULL,
   best_move_san  TEXT NOT NULL,
   -- Full MultiPV analysis: every candidate move with its eval and variation.
-  analysis       TEXT NOT NULL,
+  -- NULL on an imported puzzle until the background filler has analysed it.
+  analysis       TEXT,
   -- How the position was built, for debugging the generator.
   origin         TEXT NOT NULL,
+  -- The move that led to this position, shown highlighted on the board.
+  last_move      TEXT,
+  -- 'generated' or 'lichess'.
+  source         TEXT NOT NULL DEFAULT 'generated',
+  -- Lichess puzzle id, so a re-import does not duplicate anything.
+  external_id    TEXT,
+  -- Lichess theme tags, kept for display and for future filtering.
+  themes         TEXT,
   served_at      TEXT,
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -60,6 +70,11 @@ CREATE TABLE IF NOT EXISTS puzzle (
 CREATE INDEX IF NOT EXISTS puzzle_pool
   ON puzzle (phase, difficulty, served_at);
 CREATE UNIQUE INDEX IF NOT EXISTS puzzle_fen ON puzzle (fen);
+CREATE UNIQUE INDEX IF NOT EXISTS puzzle_external
+  ON puzzle (external_id) WHERE external_id IS NOT NULL;
+-- The filler looks for imported puzzles that still need analysing.
+CREATE INDEX IF NOT EXISTS puzzle_unanalysed
+  ON puzzle (source, difficulty) WHERE analysis IS NULL;
 
 CREATE TABLE IF NOT EXISTS attempt (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -148,11 +163,89 @@ export function db(): Database.Database {
 
   const opened = new Database(file);
   opened.exec(SCHEMA);
+  migrate(opened);
   seedProfile(opened);
 
   handle = opened;
   globalCache.__chesscoachDb = opened;
   return handle;
+}
+
+/**
+ * Brings an existing database up to the current schema.
+ *
+ * `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so
+ * columns added after a deployment have to be added by hand. Each step is
+ * written so running it twice is harmless.
+ */
+function migrate(conn: Database.Database): void {
+  const columns = new Set(
+    (conn.prepare(`PRAGMA table_info(puzzle)`).all() as { name: string }[]).map(
+      (row) => row.name,
+    ),
+  );
+
+  const additions: [string, string][] = [
+    ["last_move", `ALTER TABLE puzzle ADD COLUMN last_move TEXT`],
+    [
+      "source",
+      `ALTER TABLE puzzle ADD COLUMN source TEXT NOT NULL DEFAULT 'generated'`,
+    ],
+    ["external_id", `ALTER TABLE puzzle ADD COLUMN external_id TEXT`],
+    ["themes", `ALTER TABLE puzzle ADD COLUMN themes TEXT`],
+  ];
+  for (const [column, statement] of additions) {
+    if (!columns.has(column)) conn.exec(statement);
+  }
+
+  // `analysis` started out NOT NULL, which imported puzzles cannot satisfy
+  // until they have been analysed. SQLite cannot drop a constraint, so the
+  // table is rebuilt, but only on a database old enough to need it.
+  const puzzleSql =
+    (
+      conn
+        .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'puzzle'`)
+        .get() as { sql: string } | undefined
+    )?.sql ?? "";
+  if (/analysis\s+TEXT\s+NOT NULL/i.test(puzzleSql)) {
+    conn.exec(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN;
+      CREATE TABLE puzzle_new (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        fen            TEXT NOT NULL,
+        side_to_move   TEXT NOT NULL,
+        phase          TEXT NOT NULL,
+        difficulty     INTEGER NOT NULL,
+        best_move      TEXT NOT NULL,
+        best_move_san  TEXT NOT NULL,
+        analysis       TEXT,
+        origin         TEXT NOT NULL,
+        last_move      TEXT,
+        source         TEXT NOT NULL DEFAULT 'generated',
+        external_id    TEXT,
+        themes         TEXT,
+        served_at      TEXT,
+        created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO puzzle_new
+        (id, fen, side_to_move, phase, difficulty, best_move, best_move_san,
+         analysis, origin, last_move, source, external_id, themes, served_at, created_at)
+        SELECT id, fen, side_to_move, phase, difficulty, best_move, best_move_san,
+               analysis, origin, last_move, source, external_id, themes, served_at, created_at
+          FROM puzzle;
+      DROP TABLE puzzle;
+      ALTER TABLE puzzle_new RENAME TO puzzle;
+      CREATE INDEX IF NOT EXISTS puzzle_pool ON puzzle (phase, difficulty, served_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS puzzle_fen ON puzzle (fen);
+      CREATE UNIQUE INDEX IF NOT EXISTS puzzle_external
+        ON puzzle (external_id) WHERE external_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS puzzle_unanalysed
+        ON puzzle (source, difficulty) WHERE analysis IS NULL;
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
 }
 
 function seedProfile(conn: Database.Database): void {

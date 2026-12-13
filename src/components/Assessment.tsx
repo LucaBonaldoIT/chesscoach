@@ -285,6 +285,7 @@ function PuzzleItem({
         orientation={puzzle.sideToMove === "b" ? "black" : "white"}
         interactive={!busy}
         onMove={onMove}
+        lastMove={puzzle.lastMove}
         caption={`${puzzle.sideToMove === "w" ? "White" : "Black"} to play — find the best move`}
       />
       <div className="flex items-center justify-center gap-2">
@@ -316,6 +317,7 @@ function GameItem({
         orientation={game.userColor === "b" ? "black" : "white"}
         interactive={!busy && yourTurn && !game.gameOver}
         onMove={onMove}
+        lastMove={game.lastMoves[game.lastMoves.length - 1] ?? null}
         caption={
           game.gameOver
             ? (game.resultText ?? "the game is over")

@@ -79,9 +79,66 @@ The deviation is half the time a uniformly random legal move and half the time
 biased towards a move that leaves a piece undefended, which is what a real
 beginner's mistake looks like and roughly doubles the hit rate.
 
+## The Lichess import, and what it changed
+
+The first version of this app generated every puzzle and estimated every
+difficulty, because the brief asked for generated puzzles and because nothing
+else was available offline. The weakness was always the difficulty number: it
+had no ground truth behind it.
+
+The Lichess open database is CC0, which is public domain rather than merely
+open source, so bundling a slice of it carries no obligation and no conflict
+with this project's GPL-3.0. What it brings is the thing the app could not
+produce for itself: a difficulty rating measured by Glicko-2 against millions
+of human attempts.
+
+Decisions taken here:
+
+- **Only `oneMove` puzzles.** Lichess tags puzzles whose solution is a single
+  move, and that is exactly the contract the rest of this app is built on.
+  The longer ones would need a different interaction model, where the board
+  answers and the user continues; that is a real feature, not a filter change.
+- **A slice, not the database.** 6.2 million puzzles will not sit happily in
+  SQLite on a Pi. The script keeps puzzles that have been played at least a
+  hundred times with a rating deviation under 90, then takes an even spread
+  across rating bands and phases: about 26,000 puzzles in a 1MB file, which is
+  committed and baked into the image.
+- **The slice is prepared offline.** A Lichess puzzle gives the position
+  *before* the opponent's move, so somebody has to play that move. Doing it at
+  import time took sixty seconds of chess.js on a laptop; doing it in the
+  build script makes the import 400ms.
+- **Imported puzzles still need analysing.** The CSV has the position, the
+  answer and the rating, but not an evaluation of every other legal move, and
+  that is what lets the app say how accurate a move was. The background filler
+  analyses them before they are served, preferring that over generating from
+  scratch: one search instead of many, and a better puzzle at the end of it.
+- **The generator stays.** It is what the brief asked for, it covers positions
+  no database contains, and it keeps the app working with
+  `LICHESS_IMPORT_ENABLED=false`.
+
+### Calibration
+
+With real ratings in the database the estimator can finally be checked. It is
+a sum of terms:
+
+    estimate = base + depthWeight * max(0, stableDepth - 4) + corrections
+
+The corrections are fixed, so against an analysed imported puzzle the only
+unknowns are `base` and `depthWeight`: two parameters of a straight line
+through real data, which ordinary least squares solves exactly. The settings
+page runs the fit, reports the change in average error and the correlation,
+and applies it on request.
+
+The sample is built by the background filler when it has nothing else to do,
+up to `DIFFICULTY_CALIBRATION_SAMPLE` puzzles chosen at random across the whole
+rating range. Random matters: a sample drawn from one band would fit a line
+through one point. Those analyses are not wasted either, since each one is
+also a ready puzzle with a real rating.
+
 ## Difficulty estimation
 
-This is the weakest number in the app and the one most worth revisiting.
+This is the weakest number in the app and the one most worth revisiting, and
+the calibration above is the answer to it rather than a replacement for it.
 
 With a single user there is no attempt history to fit a difficulty model to, so
 difficulty is estimated from the search itself. The main signal is the
@@ -203,10 +260,10 @@ container sits at roughly 280MB of memory.
 - **No authentication.** Asked for, and the LAN restriction is the mitigation.
 - **No workflows or CI.** Asked for. Deployment is `scripts/build.sh` then
   `scripts/deploy.sh`.
-- **No puzzle database import.** Lichess publishes millions of rated puzzles
-  and importing them would give better difficulty calibration immediately. It
-  would also mean the app no longer generates puzzles, which is what was asked
-  for. The pool schema would accommodate imported puzzles if that changes.
+- **Multi-move puzzles.** Only the Lichess puzzles tagged `oneMove` are
+  imported, which leaves the majority of the database on the table. Supporting
+  the longer ones means the board replying and the user continuing, and a
+  feedback model for a sequence rather than a move.
 - **No opening repertoire training, no spaced repetition, no move-by-move
   games against the engine outside the assessment.** All reasonable next steps;
   none of them were asked for.

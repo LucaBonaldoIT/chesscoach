@@ -69,6 +69,17 @@ export function FeedbackPanel({
   const accuracy = Math.round(feedback.grade.accuracy);
   const sameMove = feedback.played.uci === feedback.best.uci;
 
+  // Mate is scored as a huge centipawn number so it sorts above any material
+  // advantage, which makes "1009.23 pawns lost" the literal truth and a
+  // useless thing to read. Say what happened instead.
+  const missedMate = feedback.best.evalText.startsWith("#");
+  const lost =
+    feedback.grade.cpLoss >= 5000
+      ? missedMate
+        ? "a mate"
+        : "decisive"
+      : (feedback.grade.cpLoss / 100).toFixed(2);
+
   return (
     <div className="space-y-4 rise">
       <section className="card p-4">
@@ -101,9 +112,7 @@ export function FeedbackPanel({
             <dt className="text-[11px]" style={{ color: "var(--muted)" }}>
               Lost
             </dt>
-            <dd className="mono text-sm font-semibold">
-              {(feedback.grade.cpLoss / 100).toFixed(2)}
-            </dd>
+            <dd className="mono text-sm font-semibold">{lost}</dd>
           </div>
           <div>
             <dt className="text-[11px]" style={{ color: "var(--muted)" }}>

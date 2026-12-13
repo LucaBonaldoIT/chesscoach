@@ -18,6 +18,7 @@ export type PublicItem = {
     fen: string;
     phase: string;
     sideToMove: "w" | "b";
+    lastMove: string | null;
   };
   game?: {
     fen: string;
@@ -46,6 +47,7 @@ export function publicItem(item: AssessmentItem | null): PublicItem | null {
         fen: payload.fen,
         phase: payload.phase,
         sideToMove: payload.sideToMove,
+        lastMove: payload.lastMove ?? null,
       },
     };
   }

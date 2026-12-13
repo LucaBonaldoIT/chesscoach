@@ -6,7 +6,7 @@ import {
   type MoveEval,
 } from "./engine/evaluate";
 import { applyPuzzleResult, type PuzzleResult } from "./profile";
-import type { Puzzle } from "./puzzles/store";
+import type { AnalysedPuzzle } from "./puzzles/store";
 
 /** Grading a move against a puzzle, and the attempt history. */
 
@@ -19,7 +19,7 @@ export type AttemptOutcome = {
 };
 
 export async function recordAttempt(options: {
-  puzzle: Puzzle;
+  puzzle: AnalysedPuzzle;
   uci: string;
   /** Set while calibrating: the attempt is stored but does not move ratings. */
   assessmentId?: number | null;

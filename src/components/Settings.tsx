@@ -18,6 +18,24 @@ export type SettingsData = {
   overrides: Record<string, string>;
   fixed: Record<string, string | number>;
   pregen: PoolData;
+  lichess: {
+    enabled: boolean;
+    slicePresent: boolean;
+    imported: number;
+    pendingAnalysis: number;
+    calibration: Calibration;
+  };
+};
+
+export type Calibration = {
+  samples: number;
+  base: number;
+  depthWeight: number;
+  current: { base: number; depthWeight: number };
+  errorBefore: number;
+  errorAfter: number;
+  correlation: number;
+  note: string;
 };
 
 export type PoolData = {
@@ -28,11 +46,18 @@ export type PoolData = {
     generated: number;
     errors: number;
   };
-  pool: { total: number; ready: number; byPhase: Record<string, { total: number; ready: number }> };
+  pool: {
+    total: number;
+    ready: number;
+    generated: number;
+    imported: number;
+    byPhase: Record<string, { total: number; ready: number }>;
+  };
 };
 
 const GROUP_LABEL: Record<string, string> = {
   analysis: "Engine analysis",
+  lichess: "Lichess import",
   puzzles: "What counts as a puzzle",
   difficulty: "Difficulty estimation",
   pregen: "Background generation",
@@ -55,6 +80,7 @@ const HELP: Record<string, string> = {
   "puzzles.ratingToleranceElo": "How far from your rating a puzzle may be.",
   "puzzles.maxGenerationAttempts": "Positions tried before settling for the closest one.",
   "puzzles.reofferAfterMinutes": "A puzzle you were shown but never answered comes back after this.",
+  "lichess.enrichPerPass": "Imported puzzles the filler analyses before it falls back to generating.",
   "difficulty.base": "Rating given to a puzzle with no distinguishing features.",
   "difficulty.depthWeight": "Elo added per ply of search depth the engine needed to find the move.",
   "pregen.enabled": "Keep a warm pool of puzzles in the background.",
@@ -84,6 +110,7 @@ export function Settings({ initial }: { initial: SettingsData }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ratings, setRatings] = useState({ overall: "", opening: "", middlegame: "", endgame: "" });
+  const [calibration, setCalibration] = useState<Calibration>(initial.lichess.calibration);
 
   // The server rendered this page, so a save just re-reads what came back from
   // the write rather than refetching everything.
@@ -128,7 +155,7 @@ export function Settings({ initial }: { initial: SettingsData }) {
         <h2 className="text-sm font-bold">Puzzle pool</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
           {pool
-            ? `${pool.pool.ready} ready of ${pool.pool.total} generated. Filler ${pool.status.running ? "running" : "stopped"}${pool.status.lastResult ? `: ${pool.status.lastResult}` : ""}.`
+            ? `${pool.pool.ready} ready to serve. ${pool.pool.imported} imported, ${pool.pool.generated} generated. Filler ${pool.status.running ? "running" : "stopped"}${pool.status.lastResult ? `: ${pool.status.lastResult}` : ""}.`
             : "unknown"}
         </p>
         <button
@@ -148,6 +175,79 @@ export function Settings({ initial }: { initial: SettingsData }) {
         >
           Generate one more now
         </button>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="text-sm font-bold">Lichess puzzles</h2>
+        {!data.lichess.enabled ? (
+          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+            Turned off. The app is running on puzzles it generates itself.
+          </p>
+        ) : !data.lichess.slicePresent ? (
+          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+            No slice file found, so only generated puzzles are available. Run{" "}
+            <code className="mono">scripts/fetch-lichess-slice.mjs</code> to build one.
+          </p>
+        ) : (
+          <>
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              {data.lichess.imported.toLocaleString()} imported, of which{" "}
+              {data.lichess.pendingAnalysis.toLocaleString()} still need analysing
+              before they can be served. Their difficulty is a real rating from
+              Lichess players, not an estimate made here.
+            </p>
+
+            <h3 className="mt-4 text-xs font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
+              Calibrate the difficulty estimator
+            </h3>
+            <p className="mt-1 text-xs leading-snug" style={{ color: "var(--muted)" }}>
+              Generated puzzles have their difficulty guessed from how deep the
+              engine had to search. Those guesses can be fitted against the real
+              ratings above, which is the only way this app can check itself.
+            </p>
+            <p className="mt-2 text-sm">{calibration.note}</p>
+            {calibration.samples >= 30 ? (
+              <dl className="mono mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                <dt style={{ color: "var(--muted)" }}>base</dt>
+                <dd>
+                  {calibration.current.base} → {calibration.base}
+                </dd>
+                <dt style={{ color: "var(--muted)" }}>depth weight</dt>
+                <dd>
+                  {calibration.current.depthWeight} → {calibration.depthWeight}
+                </dd>
+                <dt style={{ color: "var(--muted)" }}>average error</dt>
+                <dd>
+                  {calibration.errorBefore} → {calibration.errorAfter} Elo
+                </dd>
+                <dt style={{ color: "var(--muted)" }}>depth correlation</dt>
+                <dd>{calibration.correlation}</dd>
+              </dl>
+            ) : null}
+            <button
+              type="button"
+              className="btn mt-3 w-full"
+              disabled={busy || calibration.samples < 30}
+              onClick={async () => {
+                setBusy(true);
+                const result = await api<{ calibration: Calibration }>("/api/calibrate", {
+                  method: "POST",
+                  body: JSON.stringify({ apply: true }),
+                });
+                setBusy(false);
+                if ("error" in result) setError(result.error);
+                else {
+                  setCalibration(result.data.calibration);
+                  setMessage("Difficulty estimator calibrated against the Lichess ratings.");
+                }
+              }}
+            >
+              {calibration.samples < 30
+                ? "Not enough analysed puzzles yet"
+                : "Fit and apply"}
+            </button>
+          </>
+        )}
       </section>
 
       {[...groups.entries()].map(([group, keys]) => (

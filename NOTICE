@@ -17,6 +17,12 @@ Third party software:
   GNU General Public License version 3. Shipping it is why this project is
   GPL-3.0 as well.
 
+  Lichess open puzzle database (assets/lichess-slice.csv.gz)
+  https://database.lichess.org/
+  Creative Commons CC0 1.0, i.e. public domain. A filtered, evenly sampled
+  slice of the single move puzzles is bundled with this app and used both as
+  a ready made puzzle pool and to calibrate the difficulty estimator.
+
   chess.js            BSD-2-Clause
   react-chessboard    MIT
   better-sqlite3      MIT

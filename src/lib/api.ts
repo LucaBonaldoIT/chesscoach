@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import type { Phase } from "./config";
 import { PHASES } from "./config";
+import { legalMoves } from "./chess";
 import type { Puzzle } from "./puzzles/store";
 
 /** Shared helpers for the route handlers. */
@@ -63,6 +64,10 @@ export type PublicPuzzle = {
   /** Shown as context, never the move itself. */
   legalMoveCount: number;
   origin: string;
+  /** The move that led here, highlighted on the board. */
+  lastMove: string | null;
+  /** Whether the rating is measured or estimated, which the UI says plainly. */
+  ratingSource: "generated" | "lichess";
 };
 
 /**
@@ -78,7 +83,11 @@ export function publicPuzzle(puzzle: Puzzle): PublicPuzzle {
     phase: puzzle.phase,
     difficulty: puzzle.difficulty,
     sideToMove: puzzle.sideToMove,
-    legalMoveCount: puzzle.analysis.legalCount,
+    legalMoveCount: puzzle.analysis?.legalCount ?? legalMoves(puzzle.fen).length,
     origin: puzzle.origin.detail ?? puzzle.origin.source,
+    lastMove: puzzle.lastMove,
+    // Themes are stored but never sent: "mateIn1" or "hangingPiece" would
+    // hand over the answer. The opening name is already in `origin`.
+    ratingSource: puzzle.source,
   };
 }

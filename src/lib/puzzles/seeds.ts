@@ -89,6 +89,12 @@ export type Candidate = {
   fen: string;
   /** Where it came from, stored on the puzzle for debugging. */
   origin: { source: string; detail: string };
+  /**
+   * The move that produced this position, in UCI, when there is one. The
+   * board highlights it, the way every chess site shows the move just played.
+   * A generated endgame has no history, so it has none.
+   */
+  lastMove?: string | null;
 };
 
 function pick<T>(items: readonly T[]): T {
@@ -124,17 +130,17 @@ export function openingCandidate(): Candidate {
   const plies = randomInt(Math.min(6, total), total);
   const board = replayLine(line.moves, plies);
 
-  const offMoves: string[] = [];
   const chosen = pickDeviation(board);
-  if (chosen) {
-    board.move(chosen);
-    offMoves.push(chosen);
-  }
+  if (chosen) board.move(chosen.san);
 
-  const detail = offMoves.length
-    ? `${line.name} after ${plies} plies, then ${offMoves.join(" ")}`
+  const detail = chosen
+    ? `${line.name} after ${plies} plies, then ${chosen.san}`
     : `${line.name} after ${plies} plies`;
-  return { fen: board.fen(), origin: { source: "opening-line", detail } };
+  return {
+    fen: board.fen(),
+    origin: { source: "opening-line", detail },
+    lastMove: chosen?.uci ?? null,
+  };
 }
 
 /**
@@ -171,18 +177,19 @@ export async function middlegameCandidate(): Promise<Candidate> {
 
   // The deviation: one move nobody chose on purpose, leaving the solver to
   // work out whether it can be punished.
-  let deviation: string | null = null;
+  let deviation: { san: string; uci: string } | null = null;
   if (!board.isGameOver()) {
     deviation = pickDeviation(board);
-    if (deviation) board.move(deviation);
+    if (deviation) board.move(deviation.san);
   }
 
   return {
     fen: board.fen(),
     origin: {
       source: "self-play",
-      detail: `${line.name} + ${extraPlies} plies at ~${engineElo} Elo${deviation ? `, then ${deviation}` : ""}`,
+      detail: `${line.name} + ${extraPlies} plies at ~${engineElo} Elo${deviation ? `, then ${deviation.san}` : ""}`,
     },
+    lastMove: deviation?.uci ?? null,
   };
 }
 
@@ -195,20 +202,22 @@ export async function middlegameCandidate(): Promise<Candidate> {
  * is what a real beginner's mistake looks like and gives the solver something
  * to find more often than chance would.
  */
-function pickDeviation(board: Chess): string | null {
+function pickDeviation(board: Chess): { san: string; uci: string } | null {
   const options = board.moves({ verbose: true });
   if (options.length === 0) return null;
-  if (Math.random() < 0.5) return pick(options).san;
-
-  const loose = options.filter((move) => {
-    const after = new Chess(board.fen());
-    after.move(move.san);
-    const opponent = after.turn();
-    return (
-      after.isAttacked(move.to, opponent) && !after.isAttacked(move.to, move.color)
-    );
-  });
-  return (loose.length > 0 ? pick(loose) : pick(options)).san;
+  const chosen = (() => {
+    if (Math.random() < 0.5) return pick(options);
+    const loose = options.filter((move) => {
+      const after = new Chess(board.fen());
+      after.move(move.san);
+      const opponent = after.turn();
+      return (
+        after.isAttacked(move.to, opponent) && !after.isAttacked(move.to, move.color)
+      );
+    });
+    return loose.length > 0 ? pick(loose) : pick(options);
+  })();
+  return { san: chosen.san, uci: toUci(chosen) };
 }
 
 function isAdjacent(a: Square, b: Square): boolean {
@@ -295,6 +304,8 @@ export function endgameCandidate(): Candidate | null {
   return {
     fen: candidate.fen(),
     origin: { source: "endgame-template", detail: template.name },
+    // Pieces were placed, not played here, so there is no previous move.
+    lastMove: null,
   };
 }
 

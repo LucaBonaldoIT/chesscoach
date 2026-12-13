@@ -16,6 +16,17 @@ import { Chessboard, defaultBoardStyle, type Arrow } from "react-chessboard";
  * "nearly" is the whole point of some endgame puzzles.
  */
 
+export type SquareMark = {
+  square: string;
+  color: string;
+  /**
+   * "fill" washes the whole square, which is how every chess site shows the
+   * move just played. "ring" outlines it, for squares we are pointing at
+   * without claiming a move happened there.
+   */
+  style?: "fill" | "ring";
+};
+
 export type BoardProps = {
   fen: string;
   orientation: "white" | "black";
@@ -23,11 +34,20 @@ export type BoardProps = {
   interactive: boolean;
   onMove: (uci: string) => void;
   /** Squares to tint, e.g. the move just played or the solution. */
-  marks?: { square: string; color: string }[];
+  marks?: SquareMark[];
   arrows?: Arrow[];
+  /**
+   * The move that led to this position, in UCI. Highlighted in yellow across
+   * both of its squares, so the position reads as a moment in a game rather
+   * than an arrangement of pieces.
+   */
+  lastMove?: string | null;
   /** Shown over the board, e.g. "White to play". */
   caption?: string;
 };
+
+/** Yellow wash, the colour every chess site uses for the move just played. */
+const LAST_MOVE_COLOR = "rgba(255, 213, 79, 0.45)";
 
 const PROMOTION_PIECES: { piece: "q" | "r" | "b" | "n"; label: string; glyph: string }[] = [
   { piece: "q", label: "Queen", glyph: "♛" },
@@ -43,6 +63,7 @@ export function Board({
   onMove,
   marks = [],
   arrows = [],
+  lastMove,
   caption,
 }: BoardProps) {
   const [selected, setSelected] = useState<Square | null>(null);
@@ -86,9 +107,21 @@ export function Board({
   };
 
   const squareStyles: Record<string, React.CSSProperties> = {};
+
+  // The move just played goes down first, so anything we draw on top of it
+  // (the solution, the move the user chose) still reads clearly.
+  if (lastMove && lastMove.length >= 4) {
+    for (const square of [lastMove.slice(0, 2), lastMove.slice(2, 4)]) {
+      squareStyles[square] = { backgroundColor: LAST_MOVE_COLOR };
+    }
+  }
+
   for (const mark of marks) {
     squareStyles[mark.square] = {
-      boxShadow: `inset 0 0 0 4px ${mark.color}`,
+      ...squareStyles[mark.square],
+      ...(mark.style === "fill"
+        ? { backgroundColor: mark.color }
+        : { boxShadow: `inset 0 0 0 4px ${mark.color}` }),
     };
   }
   if (selected) {

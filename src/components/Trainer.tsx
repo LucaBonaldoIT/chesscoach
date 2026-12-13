@@ -152,34 +152,68 @@ export function Trainer({ initial }: { initial: TrainerInitial }) {
   };
 
   const orientation = puzzle?.sideToMove === "b" ? "black" : "white";
-  const solutionUci = answered?.solution.uci ?? revealed?.uci;
-  const marks = solutionUci
-    ? [
-        { square: solutionUci.slice(0, 2), color: "color-mix(in srgb, var(--accent) 70%, transparent)" },
-        { square: solutionUci.slice(2, 4), color: "color-mix(in srgb, var(--accent) 70%, transparent)" },
-      ]
-    : [];
-  const arrows = solutionUci
-    ? [
-        {
-          startSquare: solutionUci.slice(0, 2),
-          endSquare: solutionUci.slice(2, 4),
-          color: "#4ade80",
-        },
-      ]
-    : [];
 
+  // What the board draws once the move has been answered, or given up on.
+  //
+  // Three arrows at most, each a different question: what you should have
+  // played, what you did play, and how the opponent would have punished it.
+  // Any more and the board stops being readable.
+  const ARROW = {
+    best: "#4ade80",
+    played: "#f87171",
+    refutation: "#fbbf24",
+  };
+
+  const solutionUci = answered?.solution.uci ?? revealed?.uci;
   const playedUci = answered?.feedback.played.uci;
+  const refutationUci = answered?.feedback.refutation?.uci ?? null;
+
+  const arrows: { startSquare: string; endSquare: string; color: string }[] = [];
+  const marks: { square: string; color: string; style?: "fill" | "ring" }[] = [];
+
+  const addArrow = (uci: string | null | undefined, color: string) => {
+    if (!uci || uci.length < 4) return;
+    arrows.push({
+      startSquare: uci.slice(0, 2),
+      endSquare: uci.slice(2, 4),
+      color,
+    });
+  };
+
+  // Your move first so the green best move is drawn over it, not under it.
   if (playedUci && playedUci !== solutionUci) {
+    addArrow(playedUci, ARROW.played);
+    addArrow(refutationUci, ARROW.refutation);
+  }
+  addArrow(solutionUci, ARROW.best);
+
+  if (solutionUci) {
     marks.push(
-      { square: playedUci.slice(0, 2), color: "color-mix(in srgb, var(--bad) 60%, transparent)" },
-      { square: playedUci.slice(2, 4), color: "color-mix(in srgb, var(--bad) 60%, transparent)" },
+      { square: solutionUci.slice(0, 2), color: "color-mix(in srgb, var(--accent) 55%, transparent)" },
+      { square: solutionUci.slice(2, 4), color: "color-mix(in srgb, var(--accent) 55%, transparent)" },
     );
   }
+
+  const legend = answered
+    ? [
+        { color: ARROW.best, label: solutionUci === playedUci ? "your move, and the best" : "best move" },
+        ...(playedUci && playedUci !== solutionUci
+          ? [{ color: ARROW.played, label: "what you played" }]
+          : []),
+        ...(refutationUci ? [{ color: ARROW.refutation, label: "the reply that punishes it" }] : []),
+      ]
+    : revealed
+      ? [{ color: ARROW.best, label: "best move" }]
+      : [];
 
   const caption = puzzle
     ? `${puzzle.sideToMove === "w" ? "White" : "Black"} to play — find the best move`
     : undefined;
+
+  const ratingNote =
+    puzzle?.ratingSource === "lichess"
+      ? "rated by Lichess players"
+      : "difficulty estimated here";
 
   return (
     <div className="space-y-4">
@@ -211,12 +245,28 @@ export function Trainer({ initial }: { initial: TrainerInitial }) {
             onMove={submit}
             marks={marks}
             arrows={arrows}
+            lastMove={puzzle.lastMove}
             caption={caption}
           />
 
+          {legend.length > 0 ? (
+            <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              {legend.map((entry) => (
+                <li key={entry.label} className="flex items-center gap-1.5 text-xs">
+                  <span
+                    aria-hidden
+                    className="inline-block h-0.5 w-5 rounded-full"
+                    style={{ background: entry.color }}
+                  />
+                  <span style={{ color: "var(--muted)" }}>{entry.label}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
           <div className="grid grid-cols-3 gap-2">
             <StatTile label="Phase" value={PHASE_LABEL[puzzle.phase] ?? puzzle.phase} />
-            <StatTile label="Puzzle rating" value={puzzle.difficulty} />
+            <StatTile label="Puzzle rating" value={puzzle.difficulty} hint={ratingNote} />
             <StatTile
               label="This session"
               value={`${session.solved}/${session.attempted}`}

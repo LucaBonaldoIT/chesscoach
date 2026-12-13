@@ -15,6 +15,10 @@ export type PublicPuzzle = {
   sideToMove: "w" | "b";
   legalMoveCount: number;
   origin: string;
+  /** The move that led here, highlighted on the board. */
+  lastMove: string | null;
+  /** Whether the rating was measured by Lichess or estimated here. */
+  ratingSource: "generated" | "lichess";
 };
 
 export type MoveExplanation = {
@@ -43,7 +47,7 @@ export type Feedback = {
   summary: string;
   played: MoveExplanation;
   best: MoveExplanation;
-  refutation: { san: string; text: string } | null;
+  refutation: { san: string; uci: string; text: string } | null;
   alternatives: MoveExplanation[];
 };
 
@@ -114,7 +118,7 @@ export type AssessmentItemView = {
   kind: "puzzle" | "game";
   phase: string | null;
   status: string;
-  puzzle?: { fen: string; phase: string; sideToMove: "w" | "b" };
+  puzzle?: { fen: string; phase: string; sideToMove: "w" | "b"; lastMove: string | null };
   game?: {
     fen: string;
     userColor: "w" | "b";
@@ -139,6 +143,8 @@ export type DashboardData = {
   pool: {
     total: number;
     ready: number;
+    generated: number;
+    imported: number;
     byPhase: Record<string, { total: number; ready: number }>;
   };
   recent: AttemptSummary[];

@@ -96,6 +96,18 @@ export const config = {
     reofferAfterMinutes: int("PUZZLE_REOFFER_AFTER_MINUTES", 5),
   },
 
+  lichess: {
+    /**
+     * The bundled slice of the Lichess open database (CC0). It is what makes
+     * difficulty ratings real rather than estimated. Set to false to run the
+     * app purely on its own generated puzzles.
+     */
+    enabled: bool("LICHESS_IMPORT_ENABLED", true),
+    slicePath: str("LICHESS_SLICE_PATH", "./assets/lichess-slice.csv.gz"),
+    /** Imported puzzles the filler analyses per pass before it generates. */
+    enrichPerPass: int("LICHESS_ENRICH_PER_PASS", 1),
+  },
+
   difficulty: {
     /**
      * Difficulty estimation, which has no training data behind it on a single
@@ -105,6 +117,13 @@ export const config = {
      */
     base: int("DIFFICULTY_BASE_ELO", 1100),
     depthWeight: int("DIFFICULTY_DEPTH_WEIGHT_ELO", 65),
+    /**
+     * How many imported puzzles to analyse in total, which is both the sample
+     * the estimator is fitted against and a large warm pool of puzzles whose
+     * difficulty came from real players. The filler works towards this only
+     * when it has nothing else to do, and stops once it is reached.
+     */
+    calibrationSample: int("DIFFICULTY_CALIBRATION_SAMPLE", 400),
   },
 
   pregen: {

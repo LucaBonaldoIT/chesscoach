@@ -47,5 +47,8 @@ next-env.d.ts
 *.db-wal
 *.db-shm
 
-# image tarballs produced by scripts/build.sh
+# image tarballs produced by scripts/build.sh, and the full Lichess export
+# that scripts/fetch-lichess-slice.mjs downloads (311MB). The small slice it
+# produces, assets/lichess-slice.csv.gz, is committed.
 /scripts/*.tar
+/scripts/*.zst

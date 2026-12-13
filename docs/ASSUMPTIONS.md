@@ -155,6 +155,29 @@ claimed to be accurate Elo.
   was asked for. A search is far too expensive to throw away, and it will fit
   somebody's next request.
 
+## Measured on the target machine
+
+A Raspberry Pi 5 (four cores, 8GB) running the arm64 image, with the defaults
+in `.env.example`:
+
+| what | time |
+| --- | --- |
+| a puzzle from the warm pool | under a second |
+| generating an opening or endgame puzzle | roughly 30-40 seconds |
+| generating a middlegame puzzle | roughly 30-50 seconds |
+| grading a move, feedback included | instant, it is a lookup |
+| one move in an assessment game | well under a second |
+
+The first numbers are why the background filler exists, why it runs on a short
+interval, and why the first puzzle after a fresh install is the one slow
+moment in the app. Search depth started at 16 with 24 candidate moves, which is
+comfortable on a laptop and made a cold start take 65 seconds on the Pi; the
+committed defaults are now 14 and 16, and the settings page can raise them
+again on better hardware.
+
+Two engine processes use about 200% of the four cores while generating, and the
+container sits at roughly 280MB of memory.
+
 ## Framework specifics worth knowing
 
 - Next.js 16 with Cache Components. Pages load their data in server components
@@ -165,7 +188,9 @@ claimed to be accurate Elo.
 - There is no `instrumentation.ts`. Next.js evaluates that file for the Edge
   runtime as well, which has no file system and no child processes, and the
   dynamic imports were still traced. The database and the background filler are
-  started lazily on the first request instead.
+  started lazily on the first request instead, including from `/api/health`,
+  which the container health check polls every thirty seconds: that is what
+  warms a freshly deployed container before anybody visits it.
 - `.env` is listed in `.dockerignore`. Next.js copies a `.env` from the project
   root into the standalone output, and anything in there would shadow what
   docker compose passes at runtime.

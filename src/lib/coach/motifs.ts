@@ -301,7 +301,9 @@ export function motifsFor(
         `the ${withPieceName(threat.front.type, threat.front.square)} is pinned against the king and cannot step aside`,
         82,
       );
-    } else if (behindValue > frontValue) {
+    } else if (behindValue > frontValue && behindValue >= 3) {
+      // A pawn behind the king is not a skewer, it is a check that happens to
+      // point at a pawn. Only announce it when there is a piece to win.
       push(
         "skewer",
         `it skewers the ${withPieceName(threat.front.type, threat.front.square)}: when it moves, the ${withPieceName(threat.behind.type, threat.behind.square)} behind it is left hanging`,

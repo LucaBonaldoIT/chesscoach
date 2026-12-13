@@ -38,6 +38,8 @@ type Status = {
   enriched: number;
   /** Imported puzzles still waiting for an analysis. */
   pending: number;
+  /** Imported puzzles dropped because they failed the quality gate. */
+  discarded: number;
   errors: number;
 };
 
@@ -57,6 +59,7 @@ function state() {
       generated: 0,
       enriched: 0,
       pending: 0,
+      discarded: 0,
       errors: 0,
     },
   };
@@ -88,7 +91,10 @@ function readyNear(
   );
 }
 
-/** Chooses a bucket with probability proportional to how short it is. */
+/**
+ * Chooses a bucket with probability proportional to how short it is.
+ * Callers must not pass an empty list; there is nothing sensible to return.
+ */
 function weightedPick<T extends { ready: number }>(items: T[], target: number): T {
   const weights = items.map((item) => Math.max(1, target - item.ready));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
@@ -137,6 +143,31 @@ async function tick(): Promise<void> {
       }))
       .filter((wanted) => wanted.ready < cfg.pregen.targetPerBucket);
 
+    if (shortfalls.length === 0) {
+      // Nothing urgent. Spend the idle time analysing imported puzzles, which
+      // is how the calibration sample is built: each one is both a data point
+      // for fitting the difficulty estimator and another ready puzzle whose
+      // rating came from real players. Bounded, so it does not grind away for
+      // ever on a machine that has better things to do.
+      const analysed = analysedImportedCount();
+      if (analysed >= cfg.difficulty.calibrationSample) {
+        current.status.lastResult = `pool is full and ${analysed} puzzles are calibrated`;
+        return;
+      }
+      const sample = randomToEnrich();
+      if (!sample) {
+        current.status.lastResult = "pool is full enough";
+        return;
+      }
+      const done = await ensureAnalysed(sample);
+      current.status.lastResult = done
+        ? `calibration sample ${analysed + 1} of ${cfg.difficulty.calibrationSample}` +
+          ` (${sample.phase} rated ${sample.difficulty})`
+        : `discarded an imported ${sample.phase} puzzle: its best move was not clearly best`;
+      if (done) current.status.enriched += 1;
+      return;
+    }
+
     const target = weightedPick(shortfalls, cfg.pregen.targetPerBucket);
 
     // Prefer analysing an imported puzzle near this band: one search instead
@@ -155,6 +186,13 @@ async function tick(): Promise<void> {
           ` for the band near ${target.centre}`;
         return;
       }
+      // It failed the quality gate and has been dropped. Say so, and let the
+      // next tick try another rather than falling through to the slow path.
+      current.status.discarded += 1;
+      current.status.lastResult =
+        `discarded an imported ${target.phase} puzzle rated ${pending.difficulty}:` +
+        ` its best move was not clearly best`;
+      return;
     }
 
     const outcome = await generatePuzzle({
